@@ -1,0 +1,50 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Platforms>x64</Platforms>
+    <!-- Platform-ს ვაფიქსირებთ x64-ზე მხოლოდ მაშინ, თუ dotnet run/build/publish
+         გარედან AnyCPU-ს (ან ცარიელს) გადმოსცემს ბრძანების ხაზიდან — ეს ხდება
+         ხშირად, და მაშინ ჩვენი <Platform>x64</Platform> უბრალოდ იგნორირდება.
+         ScreenRecorderLib-ის .targets სკრიპტი კონკრეტულად $(Platform)-ის მიხედვით
+         ირჩევს x86/x64/ARM64 dll-ს შორის — RuntimeIdentifier მასზე არ მოქმედებს. -->
+    <Platform Condition="'$(Platform)' == '' Or '$(Platform)' == 'AnyCPU'">x64</Platform>
+
+    <!-- RuntimeIdentifier — publish-ისთვის, ცალკე მიზეზით (self-contained output) -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+
+    <ApplicationIcon>assets\icons\app.ico</ApplicationIcon>
+    <Version>1.1.0</Version>
+    <Product>Super Recorder</Product>
+
+    <!-- PublishSingleFile გამორთულია: ScreenRecorderLib.dll mixed-mode ასემბლიაა და
+         ვერ იტვირთება single-file bundle-იდან (BadImageFormatException). self-contained
+         თავისთავად წყვეტს ".NET უნდა დააყენო" პრობლემას ერთი exe-ს გარეშეც. -->
+    <PublishSingleFile>false</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfContained>true</IncludeNativeLibrariesForSelfContained>
+    <PublishTrimmed>false</PublishTrimmed>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NAudio" Version="2.2.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="ScreenRecorderLib">
+      <HintPath>ScreenRecorderLib.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="assets\icons\app.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>
