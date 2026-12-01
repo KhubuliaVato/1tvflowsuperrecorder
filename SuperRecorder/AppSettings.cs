@@ -45,9 +45,36 @@ public class AppSettings
     [JsonInclude] public bool   PlaySounds      { get; set; } = true;
     [JsonInclude] public string MicDeviceId     { get; set; } = "";    // ცარიელი = სისტემის default
     [JsonInclude] public string SpeakerDeviceId { get; set; } = "";
+    [JsonInclude] public bool   LargeWindow     { get; set; } = true;  // false = კომპაქტური ზოლი
+    [JsonInclude] public bool   LightTheme      { get; set; } = false; // false = Dark, true = Light
+    [JsonInclude] public bool   CrashProtection { get; set; } = true;  // fragmented MP4
+    // მიმდინარე ჩაწერის ფაილი; გაშვებისას შევსებული ნიშნავს, რომ წინა ჩაწერა გათიშვით შეწყდა
+    [JsonInclude] public string UnfinishedRecording { get; set; } = "";
+    [JsonInclude] public bool   DrawingTools    { get; set; } = true;  // ხატვის პანელი ჩაწერისას
+    [JsonInclude] public int    MicVolume       { get; set; } = 100;   // 0..100
+    [JsonInclude] public int    SpeakerVolume   { get; set; } = 100;
+    // კამერის ფანჯარა (ჩართულობა განზრახ არ ინახება — კამერა თავისით არ უნდა ჩაირთოს)
+    [JsonInclude] public string CameraDeviceId  { get; set; } = "";    // ცარიელი = პირველი კამერა
+    [JsonInclude] public int    CameraWidth     { get; set; } = 360;
+    [JsonInclude] public bool   CameraCircle    { get; set; } = false;
+    [JsonInclude] public bool   CameraMirror    { get; set; } = false;
 
     public static string DefaultSavePath() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+
+    /// <summary>ფოლდერი, რომელშიც რეალურად შეიძლება ჩაწერა. თუ არჩეული დროებით მიუწვდომელია
+    /// (მაგ. გამოერთებული დისკი) — ნაგულისხმევს აბრუნებს, არჩევანს კი არ ცვლის.</summary>
+    public string ResolveSaveDir()
+    {
+        try { Directory.CreateDirectory(SavePath); return SavePath; }
+        catch (Exception ex)
+        {
+            AppLog.Write("AppSettings.ResolveSaveDir", ex);
+            string def = DefaultSavePath();
+            Directory.CreateDirectory(def);
+            return def;
+        }
+    }
 
     public static AppSettings Load()
     {
@@ -58,9 +85,7 @@ public class AppSettings
                 var s = JsonSerializer.Deserialize<AppSettings>(System.IO.File.ReadAllText(File_));
                 if (s != null)
                 {
-                    // თუ შენახული ფოლდერი წაშლილია — ვბრუნდებით ნაგულისხმევზე
-                    if (string.IsNullOrWhiteSpace(s.SavePath) || !Directory.Exists(s.SavePath))
-                        s.SavePath = DefaultSavePath();
+                    if (string.IsNullOrWhiteSpace(s.SavePath)) s.SavePath = DefaultSavePath();
                     return s;
                 }
             }

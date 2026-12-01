@@ -9,6 +9,22 @@ public class RecorderService
     private Recorder? _recorder;
     public bool IsRecording { get; private set; }
     public bool IsPaused { get; private set; }
+    /// <summary>ჩაწერა გაჩერდა და ფაილი ჩვეულებრივ MP4-ად გადაეწყობა (IsRecording ჯერ true-ა).</summary>
+    public bool IsSaving { get; private set; }
+    /// <summary>გადაწყობის პროგრესი 0..1.</summary>
+    public double SaveProgress { get; private set; }
+    private System.Threading.CancellationTokenSource? _saveCancel;
+    private volatile bool _skipSaving;
+
+    /// <summary>გადაწყობა დაიწყო (ფონური thread-იდან) — ეკრანზე დარჩენილი ხელსაწყოები შეიძლება დაიხუროს.</summary>
+    public event Action? Saving;
+
+    /// <summary>პროგრამიდან გამოსვლისას: გადაწყობა აღარ გვინდა — ფაილი ისედაც იკითხება.</summary>
+    public void SkipSaving()
+    {
+        _skipSaving = true;
+        try { _saveCancel?.Cancel(); } catch (ObjectDisposedException) { }
+    }
 
     /// <summary>ჩაწერა წარმატებით დასრულდა და ფაილი ჩაწერილია (ფონური thread-იდან).</summary>
     public event Action<string>? Completed;
@@ -29,6 +45,60 @@ public class RecorderService
         return list;
     }
 
+    // ── გადიდება ჩაწერისას ──────────────────────────────────
+    // ვიდეოს ზომა უცვლელია; იცვლება მხოლოდ ის, თუ ეკრანის რომელი ნაწილი ივსებს კადრს
+    private string? _viewSourceId;      // null = გადიდება შეუძლებელია (ფანჯრის ჩაწერა)
+    private Point _displayOrigin;
+
+    /// <summary>ჩასაწერი არე ეკრანის კოორდინატებით; ცარიელია, როცა გადიდება შეუძლებელია.</summary>
+    public Rectangle CaptureArea { get; private set; }
+
+    /// <summary>კადრში აჩვენებს მხოლოდ view-ს (ეკრანის კოორდინატები, CaptureArea-ს შიგნით).</summary>
+    public bool SetView(Rectangle view)
+    {
+        if (_recorder == null || !IsRecording || IsSaving || _viewSourceId == null) return false;
+        view.Intersect(CaptureArea);
+        if (view.Width < 16 || view.Height < 16) return false;
+        try
+        {
+            return _recorder.GetDynamicOptionsBuilder()
+                .SetSourceRectForRecordingSource(_viewSourceId,
+                    new ScreenRect(view.X - _displayOrigin.X, view.Y - _displayOrigin.Y, view.Width, view.Height))
+                .Apply();
+        }
+        catch (Exception ex) { AppLog.Write("RecorderService.SetView", ex); return false; }
+    }
+
+    // ხმის მიმდინარე მდგომარეობა — ბიბლიოთეკას ოთხივე ერთად უნდა გადაეცეს
+    private bool _micOn, _spkOn;
+    private float _micVol = 1f, _spkVol = 1f;
+    public bool MicOn => _micOn;
+    public bool SpeakerOn => _spkOn;
+
+    private static float Volume(int percent) => Math.Clamp(percent, 0, 100) / 100f;
+
+    /// <summary>მიკროფონის / სისტემის ხმის ჩართვა-გამორთვა ჩაწერის დროს.</summary>
+    public void SetAudioEnabled(bool mic, bool speaker) { _micOn = mic; _spkOn = speaker; ApplyAudio(); }
+
+    /// <summary>ხმის სიმაღლე ჩაწერის დროს (0..100).</summary>
+    public void SetVolumes(int mic, int speaker) { _micVol = Volume(mic); _spkVol = Volume(speaker); ApplyAudio(); }
+
+    private void ApplyAudio()
+    {
+        if (_recorder == null || !IsRecording || IsSaving) return;
+        try
+        {
+            _recorder.GetDynamicOptionsBuilder()
+                .SetDynamicAudioOptions(new DynamicAudioOptions
+                {
+                    IsInputDeviceEnabled = _micOn, IsOutputDeviceEnabled = _spkOn,
+                    InputVolume = _micVol, OutputVolume = _spkVol
+                })
+                .Apply();
+        }
+        catch (Exception ex) { AppLog.Write("RecorderService.ApplyAudio", ex); }
+    }
+
     private static int BitrateFor(AppSettings cfg)
     {
         int baseRate = cfg.Quality switch { 0 => 4_000_000, 2 => 16_000_000, _ => 8_000_000 };
@@ -40,17 +110,41 @@ public class RecorderService
     {
         if (IsRecording) return;
         DisposeRecorder();
+        _skipSaving = false;
+        bool fragmented = cfg.CrashProtection;
 
+        _micOn = recordMic; _spkOn = recordSpeaker;
+        _micVol = Volume(cfg.MicVolume); _spkVol = Volume(cfg.SpeakerVolume);
+
+        // აუდიო ბილიკი ყოველთვის იქმნება, რომ ჩაწერის დროს ხმის ჩართვა შეიძლებოდეს
         var audioOptions = new AudioOptions
         {
-            IsAudioEnabled = recordMic || recordSpeaker,
-            IsOutputDeviceEnabled = recordSpeaker,
-            IsInputDeviceEnabled = recordMic
+            IsAudioEnabled = true,
+            IsOutputDeviceEnabled = _spkOn,
+            IsInputDeviceEnabled = _micOn,
+            InputVolume = _micVol,
+            OutputVolume = _spkVol
         };
         if (!string.IsNullOrEmpty(cfg.SpeakerDeviceId)) audioOptions.AudioOutputDevice = cfg.SpeakerDeviceId;
         if (!string.IsNullOrEmpty(cfg.MicDeviceId))     audioOptions.AudioInputDevice  = cfg.MicDeviceId;
 
         var videoSources = new List<RecordingSourceBase>();
+        _viewSourceId = null;
+        CaptureArea = Rectangle.Empty;
+        ScreenSize? frameSize = null;
+
+        // მონიტორის / არეს წყარო: კადრის ზომა ფიქსირდება, რომ ამოჭრილი ნაწილი მასზე გაიჭიმოს
+        void AddDisplay(DisplayRecordingSource source, Rectangle area, Point origin)
+        {
+            var size = new ScreenSize(area.Width, area.Height);
+            source.OutputSize = size;
+            source.Stretch = StretchMode.Uniform;
+            frameSize = size;
+            videoSources.Add(source);
+            _viewSourceId = source.ID;
+            _displayOrigin = origin;
+            CaptureArea = area;
+        }
 
         if (selectedSource.IsWindow)
         {
@@ -63,14 +157,19 @@ public class RecorderService
                 new Rectangle(rg.X - scr.Bounds.X, rg.Y - scr.Bounds.Y, rg.Width, rg.Height),
                 new Rectangle(0, 0, scr.Bounds.Width, scr.Bounds.Height));
             rel = new Rectangle(rel.X, rel.Y, rel.Width & ~1, rel.Height & ~1);
-            videoSources.Add(new DisplayRecordingSource(scr.DeviceName)
+            AddDisplay(new DisplayRecordingSource(scr.DeviceName)
             {
                 SourceRect = new ScreenRect(rel.Left, rel.Top, rel.Width, rel.Height)
-            });
+            }, new Rectangle(scr.Bounds.X + rel.X, scr.Bounds.Y + rel.Y, rel.Width, rel.Height), scr.Bounds.Location);
         }
         else
         {
-            videoSources.Add(new DisplayRecordingSource(selectedSource.DeviceName));
+            var source = new DisplayRecordingSource(selectedSource.DeviceName);
+            var scr = Array.Find(Screen.AllScreens, x => x.DeviceName == selectedSource.DeviceName);
+            if (scr != null)
+                AddDisplay(source, new Rectangle(scr.Bounds.X, scr.Bounds.Y, scr.Bounds.Width & ~1, scr.Bounds.Height & ~1),
+                           scr.Bounds.Location);
+            else videoSources.Add(source);
         }
 
         var options = new RecorderOptions
@@ -79,7 +178,9 @@ public class RecorderService
             {
                 Bitrate = BitrateFor(cfg),
                 Framerate = cfg.Fps >= 60 ? 60 : 30,
-                IsHardwareEncodingEnabled = cfg.HardwareEncoding
+                IsHardwareEncodingEnabled = cfg.HardwareEncoding,
+                // ფრაგმენტებად ჩაწერა: გათიშვისას უკვე ჩაწერილი ნაწილი იკითხება
+                IsFragmentedMp4Enabled = cfg.CrashProtection
             },
             AudioOptions = audioOptions,
             MouseOptions = new MouseOptions
@@ -93,11 +194,17 @@ public class RecorderService
             }
         };
 
+        if (frameSize != null)
+            options.OutputOptions = new OutputOptions { OutputFrameSize = frameSize, Stretch = StretchMode.Uniform };
+
         var rec = Recorder.CreateRecorder(options);
         rec.OnRecordingComplete += (_, e) =>
         {
-            IsRecording = false; IsPaused = false;
-            Completed?.Invoke(e.FilePath ?? outputPath);
+            string file = e.FilePath ?? outputPath;
+            IsPaused = false;
+            if (fragmented) MakeOrdinaryMp4(file);
+            IsRecording = false;
+            Completed?.Invoke(file);
         };
         rec.OnRecordingFailed += (_, e) =>
         {
@@ -119,9 +226,27 @@ public class RecorderService
         IsPaused = false;
     }
 
+    // დაცვისთვის ფრაგმენტებად ჩაწერილი ფაილი ნორმალური დასრულების შემდეგ ჩვეულებრივ MP4-ად იქცევა.
+    // ვერ მოხერხდა — რჩება ისე, როგორც ჩაიწერა.
+    private void MakeOrdinaryMp4(string file)
+    {
+        if (_skipSaving) return;
+        using var cancel = new System.Threading.CancellationTokenSource();
+        _saveCancel = cancel;
+        SaveProgress = 0;
+        IsSaving = true;
+        try
+        {
+            Saving?.Invoke();
+            if (!_skipSaving) Mp4Finalizer.Finalize(file, p => SaveProgress = p, cancel.Token);
+        }
+        catch (Exception ex) { AppLog.Write("RecorderService.MakeOrdinaryMp4", ex); }
+        finally { IsSaving = false; _saveCancel = null; }
+    }
+
     public void Pause()
     {
-        if (_recorder != null && IsRecording && !IsPaused)
+        if (_recorder != null && IsRecording && !IsSaving && !IsPaused)
         {
             _recorder.Pause();
             IsPaused = true;
@@ -139,7 +264,7 @@ public class RecorderService
 
     public void Stop()
     {
-        if (_recorder != null && IsRecording)
+        if (_recorder != null && IsRecording && !IsSaving)
         {
             // IsRecording-ს OnRecordingComplete/Failed ანულებს; აქ მხოლოდ ვაჩერებთ.
             _recorder.Stop();

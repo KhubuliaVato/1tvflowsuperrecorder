@@ -20,9 +20,28 @@ public class HotkeyManager
     public const string ACT_PAUSE      = "pause";
     public const string ACT_STOP       = "stop";
 
+    // ხატვის ხელსაწყოები და გადიდება — მუშაობს მხოლოდ ჩაწერისას; რეგისტრაციას თვითონ
+    // AnnotationOverlay და ZoomController აკეთებენ
+    public const string TOOL_PEN     = "tool.pen";
+    public const string TOOL_MARKER  = "tool.marker";
+    public const string TOOL_LASER   = "tool.laser";
+    public const string TOOL_LINE    = "tool.line";
+    public const string TOOL_ARROW   = "tool.arrow";
+    public const string TOOL_RECT    = "tool.rect";
+    public const string TOOL_ELLIPSE = "tool.ellipse";
+    public const string TOOL_TEXT    = "tool.text";
+    public const string TOOL_NUMBER  = "tool.number";
+    public const string TOOL_ERASER  = "tool.eraser";
+    public const string TOOL_UNDO    = "tool.undo";
+    public const string TOOL_CLEAR   = "tool.clear";
+    public const string ZOOM_TOGGLE  = "zoom.toggle";
+    public const string ZOOM_IN      = "zoom.in";
+    public const string ZOOM_OUT     = "zoom.out";
+
     private static readonly string SettingsDir  = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SuperRecorder");
     private static readonly string SettingsPath = Path.Combine(SettingsDir, "hotkeys.json");
+    private static readonly string ToolsPath    = Path.Combine(SettingsDir, "toolkeys.json");
 
     public List<HotkeyBinding> Bindings { get; private set; } = Default();
 
@@ -34,8 +53,36 @@ public class HotkeyManager
         new() { ActionId = ACT_STOP,       ActionName = "ჩაწერის გაჩერება",   Modifiers = 0, VKey = (int)Keys.F8  },
     };
 
+    public List<HotkeyBinding> Tools { get; private set; } = DefaultTools();
+
+    // Alt განზრახაა: უბრალო ციფრი სხვა პროგრამაში აკრეფას "შეჭამდა"
+    public static List<HotkeyBinding> DefaultTools()
+    {
+        static HotkeyBinding Alt(string id, string name, Keys key) =>
+            new() { ActionId = id, ActionName = name, Modifiers = 1 /* MOD_ALT */, VKey = (int)key };
+        return new()
+        {
+            Alt(TOOL_PEN,     "ფანქარი",      Keys.D1),
+            Alt(TOOL_MARKER,  "მარკერი",      Keys.D2),
+            Alt(TOOL_LASER,   "ლაზერი",       Keys.D3),
+            Alt(TOOL_LINE,    "ხაზი",         Keys.D4),
+            Alt(TOOL_ARROW,   "ისარი",        Keys.D5),
+            Alt(TOOL_RECT,    "ოთხკუთხედი",   Keys.D6),
+            Alt(TOOL_ELLIPSE, "ოვალი",        Keys.D7),
+            Alt(TOOL_TEXT,    "ტექსტი",       Keys.D8),
+            Alt(TOOL_NUMBER,  "ნომერი",       Keys.D9),
+            Alt(TOOL_ERASER,  "საშლელი",      Keys.D0),
+            Alt(TOOL_UNDO,    "გაუქმება",     Keys.Back),
+            Alt(TOOL_CLEAR,   "ყველას წაშლა", Keys.Delete),
+            Alt(ZOOM_TOGGLE,  "ლუპა",         Keys.Z),
+            Alt(ZOOM_IN,      "ლუპა +",       Keys.Oemplus),
+            Alt(ZOOM_OUT,     "ლუპა −",       Keys.OemMinus),
+        };
+    }
+
     public void Load()
     {
+        LoadTools();
         try
         {
             if (!File.Exists(SettingsPath)) return;
@@ -51,13 +98,33 @@ public class HotkeyManager
         catch (Exception ex) { AppLog.Write("HotkeyManager.Load", ex); }
     }
 
+    // შენახულიდან მხოლოდ კლავიშები აიღება ActionId-ით — ახალი ხელსაწყო რესეტის კლავიშს მიიღებს
+    private void LoadTools()
+    {
+        try
+        {
+            if (!File.Exists(ToolsPath)) return;
+            var loaded = JsonSerializer.Deserialize<List<HotkeyBinding>>(File.ReadAllText(ToolsPath));
+            if (loaded == null) return;
+            foreach (var tool in Tools)
+            {
+                var saved = loaded.Find(b => b.ActionId == tool.ActionId);
+                if (saved == null) continue;
+                tool.Modifiers = saved.Modifiers;
+                tool.VKey      = saved.VKey;
+            }
+        }
+        catch (Exception ex) { AppLog.Write("HotkeyManager.LoadTools", ex); }
+    }
+
     public void Save()
     {
         try
         {
             Directory.CreateDirectory(SettingsDir);
-            File.WriteAllText(SettingsPath,
-                JsonSerializer.Serialize(Bindings, new JsonSerializerOptions { WriteIndented = true }));
+            var options = new JsonSerializerOptions { WriteIndented = true };
+            File.WriteAllText(SettingsPath, JsonSerializer.Serialize(Bindings, options));
+            File.WriteAllText(ToolsPath, JsonSerializer.Serialize(Tools, options));
         }
         catch (Exception ex) { AppLog.Write("HotkeyManager.Save", ex); }
     }
@@ -71,8 +138,8 @@ public class HotkeyManager
     public List<string> Register(IntPtr hwnd)
     {
         var failed = new List<string>();
+        UnregisterAll();      // ძველი handle-ით, სანამ ახალს ჩავწერთ
         _hwnd = hwnd;
-        UnregisterAll();
         int id = _baseId;
         foreach (var b in Bindings)
         {
@@ -86,13 +153,13 @@ public class HotkeyManager
         return failed;
     }
 
-    /// <summary>ორი ქმედება ერთსა და იმავე კლავიშზე ხომ არ არის.</summary>
-    public static bool HasDuplicates(IEnumerable<HotkeyBinding> bindings)
+    /// <summary>პირველი წყვილი, რომელსაც ერთი და იგივე კლავიში აქვს (ან null).</summary>
+    public static (HotkeyBinding First, HotkeyBinding Second)? FindDuplicate(IEnumerable<HotkeyBinding> bindings)
     {
-        var seen = new HashSet<(uint, int)>();
+        var seen = new Dictionary<(uint, int), HotkeyBinding>();
         foreach (var b in bindings)
-            if (b.VKey != 0 && !seen.Add((b.Modifiers, b.VKey))) return true;
-        return false;
+            if (b.VKey != 0 && !seen.TryAdd((b.Modifiers, b.VKey), b)) return (seen[(b.Modifiers, b.VKey)], b);
+        return null;
     }
 
     public void UnregisterAll()

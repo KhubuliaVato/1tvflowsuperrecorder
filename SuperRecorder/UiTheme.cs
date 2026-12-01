@@ -12,25 +12,51 @@ using System.Windows.Forms;
 // ====================== პალიტრა ======================
 public static class Theme
 {
-    // ---- Obsidian Glass ----
-    // ღრმა შავი, ოდნავ გრილი ტონით — ბრტყელი ნაცრისფრის ნაცვლად სიღრმე.
-    public static readonly Color Bg           = Color.FromArgb(17, 18, 23);
-    public static readonly Color BgTop        = Color.FromArgb(22, 24, 30);
-    public static readonly Color BgBottom     = Color.FromArgb(17, 18, 23);
+    // ორი თემა: "Obsidian Glass" (მუქი) და "Pearl" (ნათელი — სადაფისფერი თეთრი, ნაზი ცისფერ-იასამნისფერი ციალით).
+    // ფერები ყოველ დახატვაზე იკითხება, ამიტომ თემის შეცვლას გადატვირთვა არ სჭირდება.
+    public static bool Light { get; set; }
+
+    private static Color C(int r, int g, int b) => Color.FromArgb(r, g, b);
+    private static Color Pick(Color dark, Color light) => Light ? light : dark;
+
+    /// <summary>ზედაპირზე დადებული ნახევრად გამჭვირვალე ფერი: მუქში თეთრი, ნათელში ლურჯი-მელნისფერი.</summary>
+    public static Color Ink(int alpha) => Light
+        ? Color.FromArgb(Math.Clamp((int)(alpha * 0.9f), 0, 255), 52, 66, 120)
+        : Color.FromArgb(Math.Clamp(alpha, 0, 255), 255, 255, 255);
+
+    public static Color Bg           => Pick(C(17, 18, 23), C(242, 244, 251));
+    public static Color BgTop        => Pick(C(22, 24, 30), C(254, 253, 255));
+    public static Color BgBottom     => Pick(C(17, 18, 23), C(235, 238, 249));
+    // მთავარი ფანჯარა, ჩაწერის პანელი და ხელსაწყოები
+    public static Color ChromeTop    => Pick(C(24, 26, 33), C(254, 253, 255));
+    public static Color ChromeBottom => Pick(C(17, 18, 23), C(235, 238, 249));
     // ⚠ GlassTop/GlassBottom — alpha-ს შეიცავს! მხოლოდ custom OnPaint-ში გამოიყენე
     //   (GlassButton, ToggleChip, g.FillPath). ჩვეულებრივ BackColor-ად არ ვარგა.
-    public static readonly Color GlassTop     = Color.FromArgb(30, 255, 255, 255);
-    public static readonly Color GlassBottom  = Color.FromArgb(14, 255, 255, 255);
+    public static Color GlassTop     => Ink(30);
+    public static Color GlassBottom  => Ink(14);
     // მყარი ფერი — TextBox/Panel/Form BackColor-ისთვის
-    public static readonly Color SolidPanel   = Color.FromArgb(28, 30, 37);
+    public static Color SolidPanel   => Pick(C(28, 30, 37), C(255, 255, 255));
+    public static Color InputBg      => Pick(C(30, 32, 39), C(255, 255, 255));
     // ღია ვარიანტი — ფანჯრებისთვის, რომლებსაც ბნელ ფონზეც (მაგ. სქრინშოტი) მკვეთრად უნდა გამოირჩეოდეს
-    public static readonly Color LightBgTop   = Color.FromArgb(38, 41, 50);
-    public static readonly Color LightBgBottom= Color.FromArgb(32, 34, 42);
-    public static readonly Color Hairline     = Color.FromArgb(30, 255, 255, 255);
-    public static readonly Color HairlineHi   = Color.FromArgb(42, 255, 255, 255);   // ზედა კიდის ბზინვარება
-    public static readonly Color TextPrimary  = Color.FromArgb(240, 242, 247);
-    public static readonly Color TextSecondary= Color.FromArgb(142, 148, 163);
-    public static readonly Color TextFaint    = Color.FromArgb(96, 101, 113);
+    public static Color LightBgTop   => Pick(C(38, 41, 50), C(255, 255, 255));
+    public static Color LightBgBottom=> Pick(C(32, 34, 42), C(244, 246, 253));
+    // ღილაკებისა და ველების ზედაპირი
+    public static Color Control      => Pick(C(34, 37, 44), C(255, 255, 255));
+    public static Color ControlHover => Pick(C(46, 50, 58), C(244, 246, 255));
+    public static Color ControlDown  => Pick(C(28, 30, 36), C(231, 235, 249));
+    public static Color Field        => Pick(C(33, 36, 44), C(255, 255, 255));
+    public static Color FieldHover   => Pick(C(44, 48, 57), C(247, 248, 255));
+    public static Color CardFill     => Pick(Color.FromArgb(12, 255, 255, 255), Color.FromArgb(185, 255, 255, 255));
+    public static Color Well         => Pick(C(14, 14, 17), C(225, 229, 243));   // პრევიუს / ტილოს ფონი
+    public static Color Thumb        => Pick(C(34, 37, 44), C(226, 230, 244));
+    public static Color SwitchOff    => Pick(C(70, 70, 78), C(199, 205, 224));
+
+    public static Color Hairline     => Ink(Light ? 40 : 30);
+    public static Color HairlineHi   => Ink(Light ? 62 : 42);   // ზედა კიდის ბზინვარება
+    public static Color TextPrimary  => Pick(C(240, 242, 247), C(31, 37, 61));
+    public static Color TextSecondary=> Pick(C(142, 148, 163), C(94, 104, 136));
+    public static Color TextFaint    => Pick(C(96, 101, 113), C(138, 147, 175));
+    public static Color IconMuted    => Pick(C(190, 196, 209), C(94, 104, 136));
 
     // Record — თბილი მარჯან-წითელი
     public static readonly Color RecordRed      = Color.FromArgb(242, 69, 77);
@@ -81,10 +107,18 @@ public static class Fonts
         return "Segoe UI";
     }
 
+    // ყოველ დახატვაზე ახალი Font იქმნებოდა და არ თავისუფლდებოდა — ახლა ქეშიდან.
+    // ⚠ დაბრუნებული ფონტი საერთოა: Dispose() არ გამოიძახო.
+    private static readonly Dictionary<(float, FontStyle), Font> _cache = new();
+
     public static Font Get(float size, FontStyle style = FontStyle.Regular)
     {
-        try   { return new Font(Family, size, style); }
-        catch { return new Font("Segoe UI", size, style); }
+        if (_cache.TryGetValue((size, style), out var font)) return font;
+        float points = size * Dpi.K / Dpi.Screen;     // 1-ის ტოლია, თუ მასშტაბი იძულებით არ არის შეცვლილი
+        try   { font = new Font(Family, points, style); }
+        catch { font = new Font("Segoe UI", points, style); }
+        _cache[(size, style)] = font;
+        return font;
     }
 
     /// <summary>ClearType rendering — ქართული შრიფტი გამოიყენეთ ამ hint-ით.</summary>
@@ -161,7 +195,10 @@ public static class Glass
 
         using (var bg = new LinearGradientBrush(rect, top, bottom, LinearGradientMode.Vertical))
         using (var fillPath = Draw.RoundedPath(rect, radius))
+        {
             g.FillPath(bg, fillPath);
+            Aurora(g, rect, fillPath);
+        }
 
         var outline = new Rectangle(rect.X, rect.Y, rect.Width - 1, rect.Height - 1);
 
@@ -169,6 +206,29 @@ public static class Glass
         using (var edge = Draw.RoundedPath(outline, radius))
         using (var pen = new Pen(Theme.Hairline, 1f))
             g.DrawPath(pen, edge);
+    }
+
+    /// <summary>ნათელი თემის ნაზი ფერადი ციალი (ცისფერი, იასამნისფერი, ატმისფერი), რომ ფონი უბრალო თეთრი არ იყოს.</summary>
+    public static void Aurora(Graphics g, Rectangle rect, GraphicsPath clip)
+    {
+        if (!Theme.Light || rect.Width <= 0 || rect.Height <= 0) return;
+        var state = g.Save();
+        g.SetClip(clip, CombineMode.Intersect);
+        float size = Math.Max(rect.Width, rect.Height);
+        void Glow(float fx, float fy, float radius, Color color)
+        {
+            float cx = rect.X + rect.Width * fx, cy = rect.Y + rect.Height * fy, r = size * radius;
+            using var path = new GraphicsPath();
+            path.AddEllipse(cx - r, cy - r, r * 2, r * 2);
+            using var brush = new PathGradientBrush(path)
+            { CenterColor = color, SurroundColors = new[] { Color.FromArgb(0, color) } };
+            g.FillPath(brush, path);
+        }
+        Glow(0.02f, 0.00f, 0.55f, Color.FromArgb(58, 96, 156, 255));
+        Glow(1.00f, 0.10f, 0.50f, Color.FromArgb(48, 170, 126, 255));
+        Glow(0.20f, 1.08f, 0.46f, Color.FromArgb(40, 255, 150, 160));
+        Glow(0.86f, 1.05f, 0.42f, Color.FromArgb(34, 90, 210, 220));
+        g.Restore(state);
     }
 
     /// <summary>სექციის გამყოფი ვერტიკალური hairline, რომელიც ბოლოებში ქრება.</summary>
@@ -180,9 +240,7 @@ public static class Glass
             Color.FromArgb(0, 255, 255, 255), Color.FromArgb(0, 255, 255, 255));
         grad.InterpolationColors = new ColorBlend(3)
         {
-            Colors    = new[] { Color.FromArgb(0, 255, 255, 255),
-                                Color.FromArgb(34, 255, 255, 255),
-                                Color.FromArgb(0, 255, 255, 255) },
+            Colors    = new[] { Theme.Ink(0), Theme.Ink(34), Theme.Ink(0) },
             Positions = new[] { 0f, 0.5f, 1f }
         };
         using var pen = new Pen(grad, 1f);
@@ -205,6 +263,18 @@ public static class Draw
         p.CloseFigure();
         return p;
     }
+    /// <summary>ნაზი ჩრდილი ნათელი თემის "ამოწეული" ღილაკებისთვის (ზედაპირის დახატვამდე).</summary>
+    public static void SoftShadow(Graphics g, RectangleF body, float radius)
+    {
+        for (int i = 3; i >= 1; i--)
+        {
+            var r = RectangleF.Inflate(body, i * 0.6f, i * 0.6f);
+            r.Offset(0, 1.4f);
+            using var path = RoundedPathF(r, radius + i * 0.6f);
+            using var brush = new SolidBrush(Color.FromArgb(10, 52, 66, 130));
+            g.FillPath(brush, path);
+        }
+    }
     public static GraphicsPath RoundedPathF(RectangleF r, float radius)
     {
         var p = new GraphicsPath();
@@ -220,7 +290,8 @@ public static class Draw
     // ---- ვექტორული ხატულები: ერთიანი 24×24 ბადე, ერთნაირი ხაზის სისქე, მომრგვალებული ბოლოები ----
     public static bool HasGlyph(string name) =>
         name is "settings" or "pause" or "stop" or "start" or "mic" or "csound" or "cmutesound" or "camera"
-             or "folder" or "minimize" or "closex" or "copy" or "save" or "pen" or "trash" or "monitor" or "region";
+             or "folder" or "minimize" or "closex" or "copy" or "save" or "pen" or "trash" or "monitor" or "region" or "micoff" or "video" or "videooff" or "shrink" or "expand"
+             or "scissors" or "check" or "rename";
 
     public static void Glyph(Graphics g, string name, Rectangle r, Color c, float opacity = 1f)
     {
@@ -277,8 +348,18 @@ public static class Draw
                 g.DrawPolygon(pk, tri);
                 break;
             }
+            case "videooff":
+            case "video":
+            {
+                if (name == "videooff") Line(3, 3, 21, 21);
+                using (var body = RoundedPathF(Rc(2, 6, 13.5f, 12), 2.4f * u)) g.DrawPath(pk, body);
+                Poly(true, 15.5f, 10.5f, 22, 7, 22, 17, 15.5f, 13.5f);
+                break;
+            }
+            case "micoff":
             case "mic":
             {
+                if (name == "micoff") Line(3, 3, 21, 21);
                 using (var cap = RoundedPathF(Rc(9, 2, 6, 12), 3f * u)) g.DrawPath(pk, cap);
                 Line(19, 10, 19, 12);
                 Arc(5, 5, 14, 14, 0, 180);
@@ -359,6 +440,14 @@ public static class Draw
             case "minimize":
                 Line(5, 12, 19, 12);
                 break;
+            case "shrink":     // ორი ისარი შიგნით
+                Poly(false, 14, 5, 14, 10, 19, 10);  Line(14, 10, 20, 4);
+                Poly(false, 5, 14, 10, 14, 10, 19);  Line(10, 14, 4, 20);
+                break;
+            case "expand":     // ორი ისარი გარეთ
+                Poly(false, 14, 4, 20, 4, 20, 10);   Line(20, 4, 14, 10);
+                Poly(false, 4, 14, 4, 20, 10, 20);   Line(4, 20, 10, 14);
+                break;
             case "closex":
                 Line(6, 6, 18, 18); Line(18, 6, 6, 18);
                 break;
@@ -387,6 +476,17 @@ public static class Draw
                 Line(13.5f, 6.5f, 17.5f, 10.5f);
                 break;
             }
+            case "scissors":
+                g.DrawEllipse(pk, Rc(3, 3, 6, 6)); g.DrawEllipse(pk, Rc(3, 15, 6, 6));
+                Line(8.1f, 8.1f, 20, 19.5f); Line(8.1f, 15.9f, 20, 4.5f);
+                break;
+            case "check":
+                Poly(false, 4, 12.5f, 9.5f, 18, 20, 6.5f);
+                break;
+            case "rename":     // ტექსტის კურსორი ველში
+                Poly(false, 11, 7, 3, 7, 3, 17, 11, 17); Poly(false, 18, 7, 21, 7, 21, 17, 18, 17);
+                Line(14.5f, 4, 14.5f, 20); Line(12, 4, 17, 4); Line(12, 20, 17, 20);
+                break;
             case "trash":
             {
                 Line(3, 6, 21, 6);
@@ -432,6 +532,12 @@ public static class Native
     {
         try { ShowWindow(handle, SW_RESTORE); SetForegroundWindow(handle); } catch { }
     }
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    /// <summary>სხვა TopMost ფანჯრების ზემოთ, ფოკუსის წართმევის გარეშე.</summary>
+    public static void KeepOnTop(IntPtr handle) =>
+        SetWindowPos(handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);   // NOSIZE | NOMOVE | NOACTIVATE
+
     public static void ExcludeFromCapture(IntPtr handle)
     {
         try { SetWindowDisplayAffinity(handle, WDA_EXCLUDEFROMCAPTURE); } catch { }
@@ -468,7 +574,7 @@ public class AudioMeterBar : Control
         int radius = Height / 2;
         var full = new Rectangle(0, 0, Width, Height);
 
-        using (var track = new SolidBrush(Color.FromArgb(20, 255, 255, 255)))
+        using (var track = new SolidBrush(Theme.Ink(20)))
         using (var path = Draw.RoundedPath(full, radius))
             g.FillPath(track, path);
 
@@ -710,6 +816,25 @@ public class MonitorPreview : Control
         set { if (_src != value) { _src = value; AllocCapture(); } }
     }
 
+    private IntPtr _window;
+    /// <summary>პროგრამის ფანჯარა — მისი საკუთარი შიგთავსი იხატება (ზემოდან დაფარული აპების გარეშე).</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public IntPtr SourceWindow
+    {
+        get => _window;
+        set { if (_window != value) { _window = value; AllocCapture(); } }
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern int  ReleaseDC(IntPtr hWnd, IntPtr hdc);
+    [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hWnd);
+    [DllImport("gdi32.dll")]  private static extern int  SetStretchBltMode(IntPtr hdc, int mode);
+    [DllImport("gdi32.dll")]  private static extern bool StretchBlt(IntPtr dst, int x, int y, int w, int h,
+        IntPtr src, int sx, int sy, int sw, int sh, int rop);
+    private const int  HALFTONE = 4, SRCCOPY = 0x00CC0020;
+    private const uint PW_RENDERFULLCONTENT = 2;
+
     public MonitorPreview()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.UserPaint|
@@ -719,23 +844,103 @@ public class MonitorPreview : Control
         _t.Tick += (s, e) => CaptureFrame();
     }
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int RefreshMs { get => _t.Interval; set => _t.Interval = value; }
+
+    // კადრის ზომა კონტროლის ზომაზეა დამოკიდებული
+    protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); if (_t != null) AllocCapture(); }
+
     public void Start() { if (_src.Width > 0) _t.Start(); }
     public void Stop()  { _t.Stop(); }
 
+    private Size _frameSize;     // პრევიუს ზომის კადრი — ეკრანის სრული (4K) სურათი საჭირო არ არის
+    private bool _busy;          // ფონზე კადრი უკვე იღება
+
     private void AllocCapture()
     {
-        _capture?.Dispose(); _capture = null;
-        if (_src.Width > 0 && _src.Height > 0)
-            try { _capture = new Bitmap(_src.Width, _src.Height); } catch { }
-        CaptureFrame();
+        if (_src.Width > 0 && _src.Height > 0 && Width > 0 && Height > 0)
+        {
+            float scale = Math.Min(1f, Math.Min((float)Width / _src.Width, (float)Height / _src.Height));
+            _frameSize = new Size(Math.Max(1, (int)(_src.Width * scale)), Math.Max(1, (int)(_src.Height * scale)));
+            CaptureFrame();
+        }
+        else
+        {
+            _frameSize = Size.Empty;
+            _capture?.Dispose(); _capture = null;
+            Invalidate();
+        }
     }
 
-    private void CaptureFrame()
+    // კადრი ფონურ thread-ზე იღება: ეკრანის დაპატარავებას ათობით მილიწამი სჭირდება და
+    // UI thread-ზე ფანჯრის გადათრევა "ჭედავდა"
+    private async void CaptureFrame()
     {
-        if (_capture == null || _src.Width <= 0 || _src.Height <= 0) return;
-        try { using var g = Graphics.FromImage(_capture); g.CopyFromScreen(_src.X, _src.Y, 0, 0, _src.Size); }
+        if (_busy || _frameSize.IsEmpty) return;
+        _busy = true;
+        var src = _src; var window = _window; var size = _frameSize;
+        Bitmap? frame = null;
+        try { frame = await System.Threading.Tasks.Task.Run(() => Grab(src, window, size)); }
         catch { }
+        _busy = false;
+
+        if (IsDisposed) { frame?.Dispose(); return; }
+        if (src != _src || window != _window || size != _frameSize)   // სანამ ვიღებდით, წყარო შეიცვალა
+        {
+            frame?.Dispose();
+            CaptureFrame();
+            return;
+        }
+        if (frame == null) return;   // ბოლო კადრი რჩება
+        _capture?.Dispose(); _capture = frame;
         Invalidate();
+    }
+
+    private static Bitmap? Grab(Rectangle src, IntPtr window, Size size)
+    {
+        if (window != IntPtr.Zero) return GrabWindow(window, size);
+
+        var bmp = new Bitmap(size.Width, size.Height);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            IntPtr screen = GetDC(IntPtr.Zero);
+            try
+            {
+                IntPtr dst = g.GetHdc();
+                try
+                {
+                    SetStretchBltMode(dst, HALFTONE);
+                    StretchBlt(dst, 0, 0, size.Width, size.Height,
+                               screen, src.X, src.Y, src.Width, src.Height, SRCCOPY);
+                }
+                finally { g.ReleaseHdc(dst); }
+            }
+            finally { ReleaseDC(IntPtr.Zero, screen); }
+        }
+        return bmp;
+    }
+
+    private static Bitmap? GrabWindow(IntPtr window, Size size)
+    {
+        // ჩაკეცილი ან გაჭედილი ფანჯარა — ბოლო კადრი რჩება
+        if (!WindowHelper.IsCapturable(window) || IsHungAppWindow(window)) return null;
+        var outer = WindowHelper.GetWindowRectangle(window);
+        var visible = WindowHelper.GetVisibleRectangle(window);
+        if (outer.Width <= 0 || outer.Height <= 0) return null;
+
+        using var full = new Bitmap(outer.Width, outer.Height);
+        using (var g = Graphics.FromImage(full))
+        {
+            IntPtr hdc = g.GetHdc();
+            try { PrintWindow(window, hdc, PW_RENDERFULLCONTENT); }
+            finally { g.ReleaseHdc(hdc); }
+        }
+        var crop = new Rectangle(visible.X - outer.X, visible.Y - outer.Y, visible.Width, visible.Height);
+        var bmp = new Bitmap(size.Width, size.Height);
+        using var pg = Graphics.FromImage(bmp);
+        pg.InterpolationMode = InterpolationMode.HighQualityBilinear;
+        pg.DrawImage(full, new Rectangle(Point.Empty, size), crop, GraphicsUnit.Pixel);
+        return bmp;
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -746,11 +951,11 @@ public class MonitorPreview : Control
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
         var r = new Rectangle(0, 0, Width-1, Height-1);
-        using var clip = Draw.RoundedPath(r, 12);
+        using var clip = Draw.RoundedPath(r, Dpi.S(12));
         Region old = g.Clip;
         g.SetClip(clip);
 
-        using (var bg = new SolidBrush(Color.FromArgb(14, 14, 17)))
+        using (var bg = new SolidBrush(Theme.Well))
             g.FillRectangle(bg, ClientRectangle);
 
         if (_capture != null)
@@ -771,8 +976,8 @@ public class MonitorPreview : Control
         {
             var f = Fonts.Get(7.5f, FontStyle.Bold);
             var sz = TextRenderer.MeasureText(_badge, f);
-            var pill = new Rectangle(7, Height - 7 - 18, sz.Width + 6, 18);
-            using (var pp = Draw.RoundedPath(pill, 6))
+            var pill = new Rectangle(Dpi.S(7), Height - Dpi.S(25), sz.Width + Dpi.S(6), Dpi.S(18));
+            using (var pp = Draw.RoundedPath(pill, Dpi.S(6)))
             using (var pb = new SolidBrush(Color.FromArgb(170, 10, 11, 15)))
                 g.FillPath(pb, pp);
             TextRenderer.DrawText(g, _badge, f, pill, Color.White,
@@ -780,7 +985,7 @@ public class MonitorPreview : Control
         }
 
         g.SetClip(old, CombineMode.Replace); old.Dispose();
-        using (var pen = new Pen(Color.FromArgb(46, 255, 255, 255), 1f)) g.DrawPath(pen, clip);
+        using (var pen = new Pen(Theme.Ink(46), 1f)) g.DrawPath(pen, clip);
     }
 
     protected override void Dispose(bool disposing) { if (disposing) { _t?.Dispose(); _capture?.Dispose(); } base.Dispose(disposing); }
@@ -871,6 +1076,8 @@ public class GlassButton : Control
     /// <summary>ჩარჩოსა და ფონის გარეშე (ghost) — ფონი მხოლოდ hover/press-ზე ჩნდება.</summary>
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public bool Flat          { get; set; } = false;
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public float TextSize     { get; set; } = 10.5f;
 
     private bool _hover, _down;
     private float _ha, _pa;   // hover / press ანიმაციის პროგრესი 0..1
@@ -920,9 +1127,10 @@ public class GlassButton : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
+        var (uw, uh) = Dpi.Begin(g, this);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        var r = new Rectangle(0, 0, Width-1, Height-1);
+        var r = new Rectangle(0, 0, uw-1, uh-1);
         int inset = (int)Math.Round(_pa * 1.4f);   // ← დაჭერისას ოდნავ იკუმშება
         r.Inflate(-inset, -inset);
         using var path = Draw.RoundedPath(r, CornerRadius);
@@ -941,21 +1149,22 @@ public class GlassButton : Control
         }
         else
         {
-            // rest: rgb(34,37,44) · hover: rgb(46,50,58) · down: rgb(28,30,36)
-            Color rest = Color.FromArgb(34,37,44), hover = Color.FromArgb(46,50,58), down = Color.FromArgb(28,30,36);
-            Color c = Lerp(Lerp(rest, hover, _ha), down, _pa);
+            Color c = Lerp(Lerp(Theme.Control, Theme.ControlHover, _ha), Theme.ControlDown, _pa);
             fillTop = ControlPaint.Light(c, 0.06f);
             fillBot = c;
-            border = Lerp(Theme.Hairline, Color.FromArgb(48, 255, 255, 255), _ha);
+            border = Lerp(Theme.Hairline, Theme.Ink(Theme.Light ? 80 : 48), _ha);
         }
 
         if (Flat)
         {
             fillBot = Accent.HasValue
                 ? Color.FromArgb((int)(70 + 40 * _ha), Accent.Value)
-                : Color.FromArgb((int)(_ha * 26 + _pa * 16), 255, 255, 255);
+                : Theme.Ink((int)(_ha * 26 + _pa * 16));
             border = Color.Transparent;
         }
+
+        // ლურჯ / წითელ ღილაკზე ტექსტი ორივე თემაში თეთრია
+        Color fore = Accent.HasValue && !Flat ? Color.FromArgb(244, 246, 250) : Theme.TextPrimary;
 
         using (var fill = new SolidBrush(fillBot))
             g.FillPath(fill, path);
@@ -965,29 +1174,29 @@ public class GlassButton : Control
 
         if (string.IsNullOrEmpty(Caption))
         {
-            int box = (int)(Math.Min(Width, Height) * 0.56f);
-            Icons.DrawOrGlyph(g, Icon, new Rectangle((Width-box)/2, (Height-box)/2, box, box), Theme.TextPrimary);
+            int box = (int)(Math.Min(uw, uh) * 0.56f);
+            Icons.DrawOrGlyph(g, Icon, new Rectangle((uw-box)/2, (uh-box)/2, box, box), fore);
         }
         else
         {
             Fonts.ApplyHint(g);   // ← ClearType — ქართული შრიფტი აღარ გამოიყურება "კუთხოვნად"
-            using var textBrush = new SolidBrush(Theme.TextPrimary);
+            using var textBrush = new SolidBrush(fore);
             if (!string.IsNullOrEmpty(Icon))
             {
-                int ib = Math.Max(16, (int)(Height * 0.5f));
-                var ir = new Rectangle(12, (Height-ib)/2, ib, ib);
-                Icons.DrawOrGlyph(g, Icon, ir, Theme.TextPrimary);
-                var tr = new RectangleF(ir.Right+8, 0, Width-ir.Right-16, Height);
+                int ib = Math.Max(16, (int)(uh * 0.5f));
+                var ir = new Rectangle(12, (uh-ib)/2, ib, ib);
+                Icons.DrawOrGlyph(g, Icon, ir, fore);
+                var tr = new RectangleF(ir.Right+8, 0, uw-ir.Right-16, uh);
                 using var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center,
                     Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-                g.DrawString(Caption, Fonts.Get(10.5f), textBrush, tr, sf);
+                Dpi.DrawString(g, Caption, Fonts.Get(TextSize), textBrush, tr, sf);
             }
             else
             {
-                var tr = new RectangleF(0, 0, Width, Height);
+                var tr = new RectangleF(0, 0, uw, uh);
                 using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center,
                     Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-                g.DrawString(Caption, Fonts.Get(10.5f), textBrush, tr, sf);
+                Dpi.DrawString(g, Caption, Fonts.Get(TextSize), textBrush, tr, sf);
             }
         }
     }
@@ -1030,9 +1239,12 @@ public class SourceSelector : Control
     /// თუ ძველი არჩევანი აღარ არსებობს.</summary>
     public void ReplaceItems(List<CaptureSourceItem> items)
     {
-        string? cur = Selected?.Name;
+        var old = Selected;
+        string? cur = old?.Name;
         _items.Clear(); _items.AddRange(items);
-        int idx = cur == null ? -1 : _items.FindIndex(i => i.Name == cur);
+        // ფანჯარას ჯერ handle-ით ვეძებთ: სათაური იცვლება და ერთნაირიც შეიძლება იყოს
+        int idx = old?.IsWindow == true ? _items.FindIndex(i => i.IsWindow && i.Handle == old.Handle) : -1;
+        if (idx < 0 && cur != null) idx = _items.FindIndex(i => i.Name == cur);
         _selectedIndex = idx >= 0 ? idx : (_items.Count > 0 ? 0 : -1);
         Invalidate();
         if (idx < 0) SelectedChanged?.Invoke(this, EventArgs.Empty);
@@ -1057,16 +1269,16 @@ public class SourceSelector : Control
         DropDownOpening?.Invoke(this, EventArgs.Empty);
         if (_items.Count == 0) return;
 
-        _popup = new DropPopup(new List<CaptureSourceItem>(_items), Math.Max(Width, 320), 380, _selectedIndex);
+        _popup = new DropPopup(new List<CaptureSourceItem>(_items), Math.Max(Dpi.Logical(Width), 320), 380, _selectedIndex);
 
         // ჭკვიანი პოზიციონირება — ქვევით თუ ადგილი არ არის, ზევით იხსნება
         var screenPt  = PointToScreen(new Point(0, 0));
         var wa        = Screen.FromPoint(screenPt).WorkingArea;
         int popH      = _popup.Height > 0 ? _popup.Height : 200;
-        bool goDown   = (screenPt.Y + Height + 5 + popH) <= wa.Bottom;
+        bool goDown   = (screenPt.Y + Height + Dpi.S(5) + popH) <= wa.Bottom;
         var loc = goDown
-            ? PointToScreen(new Point(0, Height + 5))
-            : PointToScreen(new Point(0, -popH - 5));
+            ? PointToScreen(new Point(0, Height + Dpi.S(5)))
+            : PointToScreen(new Point(0, -popH - Dpi.S(5)));
         loc.X = Math.Max(wa.Left + 8, Math.Min(loc.X, wa.Right - _popup.Width - 8));   // ეკრანიდან არ გავიდეს
         _popup.Location = loc;
 
@@ -1083,25 +1295,26 @@ public class SourceSelector : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
+        var (uw, uh) = Dpi.Begin(g, this);
         g.SmoothingMode   = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        var r = new Rectangle(0, 0, Width-1, Height-1);
+        var r = new Rectangle(0, 0, uw-1, uh-1);
         using var path = Draw.RoundedPath(r, 10);
 
-        Color c = _hover ? Color.FromArgb(44, 48, 57) : Color.FromArgb(33, 36, 44);
+        Color c = _hover ? Theme.FieldHover : Theme.Field;
         using (var fill = new SolidBrush(c))
             g.FillPath(fill, path);
-        using (var pen = new Pen(_hover ? Color.FromArgb(48,255,255,255) : Theme.Hairline, 1f))
+        using (var pen = new Pen(_hover ? Theme.Ink(Theme.Light ? 80 : 48) : Theme.Hairline, 1f))
             g.DrawPath(pen, path);
 
         string text = Selected == null ? "—" : (Selected.IsWindow && Selected.Title.Length > 0 ? Selected.Title : Selected.Name);
 
         // icon pill-ში
-        int iconSize = 20, iconX = 8, iconY = (Height - iconSize) / 2;
+        int iconSize = 20, iconX = 8, iconY = (uh - iconSize) / 2;
         var sel = Selected;
         Bitmap pillIcon = sel?.Icon ?? (sel != null
-            ? AppIconGen.ForItem(sel, iconSize)
-            : AppIconGen.Get("monitor", "M", iconSize));
+            ? AppIconGen.ForItem(sel, Dpi.S(iconSize))
+            : AppIconGen.Get("monitor", "M", Dpi.S(iconSize)));
         bool noIcon = sel?.NoIcon == true;
         if (!noIcon)
         {
@@ -1110,14 +1323,20 @@ public class SourceSelector : Control
             g.InterpolationMode = InterpolationMode.Default;
         }
 
-        var tr = noIcon ? new Rectangle(12, 0, Width - 36, Height) : new Rectangle(34, 0, Width - 54, Height);
-        TextRenderer.DrawText(g, text, Fonts.Get(9.5f), tr, Theme.TextPrimary,
+        var tr = noIcon ? new Rectangle(12, 0, uw - 36, uh) : new Rectangle(34, 0, uw - 54, uh);
+        Dpi.Text(g, text, Fonts.Get(9.5f), tr, Theme.TextPrimary,
             TextFormatFlags.Left|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);
 
         // Chevron
-        int cx = Width-22, cy2 = Height/2;
+        int cx = uw-22, cy2 = uh/2;
         using var cp = new Pen(Theme.TextSecondary, 1.8f) { StartCap=LineCap.Round, EndCap=LineCap.Round };
         g.DrawLines(cp, new PointF[]{ new(cx-5, cy2-2), new(cx, cy2+3), new(cx+5, cy2-2) });
+
+        if (!Enabled)
+        {
+            using var shade = new SolidBrush(Color.FromArgb(140, Theme.Bg));
+            g.FillPath(shade, path);
+        }
     }
 }
 
@@ -1165,13 +1384,33 @@ public class DropPopup : Form
 
         int contentH = Pad * 2;
         foreach (var r in _rows) contentH += r.Header != null ? HeadH : ItemH;
-        ClientSize = new Size(width, Math.Min(contentH, maxHeight));
+        ClientSize = Dpi.Sz(width, Math.Min(contentH, maxHeight));
+
+        // გახსნისას არჩეული ელემენტი ჩანდეს
+        int selRow = _rows.FindIndex(r => r.Header == null && r.Index == selected);
+        while (selRow >= 0 && _scroll < MaxScroll() && HeightOfRows(_scroll, selRow) > Dpi.Logical(ClientSize.Height) - Pad * 2)
+            _scroll++;
+    }
+
+    private int HeightOfRows(int from, int to)
+    {
+        int h = 0;
+        for (int r = from; r <= to; r++) h += RowHeight(r);
+        return h;
+    }
+
+    // ბოლო პოზიცია, რომლის შემდეგაც სია ბოლომდე ჩანს (ცარიელ ადგილამდე აღარ გადაიხვევა)
+    private int MaxScroll()
+    {
+        int s = 0;
+        while (s < _rows.Count - 1 && HeightOfRows(s, _rows.Count - 1) > Dpi.Logical(ClientSize.Height) - Pad * 2) s++;
+        return s;
     }
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), Radius);
+        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), Dpi.S(Radius));
         Region = new Region(p);
     }
 
@@ -1188,14 +1427,14 @@ public class DropPopup : Form
             int h = RowHeight(r);
             if (y >= top && y < top + h) return r;
             top += h;
-            if (top > Height) break;
+            if (top > Dpi.Logical(Height)) break;
         }
         return -1;
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        int row = RowAt(e.Y);
+        int row = RowAt(Dpi.Logical(e.Location).Y);
         if (row >= 0 && _rows[row].Header != null) row = -1;
         if (row != _hoverRow) { _hoverRow = row; Invalidate(); }
         base.OnMouseMove(e);
@@ -1205,7 +1444,7 @@ public class DropPopup : Form
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
-        int row = RowAt(e.Y);
+        int row = RowAt(Dpi.Logical(e.Location).Y);
         if (row >= 0 && _rows[row].Header == null)
         {
             Picked?.Invoke(_rows[row].Index);
@@ -1216,7 +1455,7 @@ public class DropPopup : Form
 
     protected override void OnMouseWheel(MouseEventArgs e)
     {
-        _scroll = Math.Clamp(_scroll - Math.Sign(e.Delta) * 2, 0, Math.Max(0, _rows.Count - 1));
+        _scroll = Math.Clamp(_scroll - Math.Sign(e.Delta) * 2, 0, MaxScroll());
         _hoverRow = -1;
         Invalidate(); base.OnMouseWheel(e);
     }
@@ -1224,28 +1463,29 @@ public class DropPopup : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
+        var (uw, uh) = Dpi.Begin(g, this);
         g.SmoothingMode   = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
         using (var bg = new SolidBrush(Theme.SolidPanel))
-            g.FillRectangle(bg, ClientRectangle);
+            g.FillRectangle(bg, new Rectangle(0, 0, uw, uh));
 
         int y = Pad;
-        for (int r = _scroll; r < _rows.Count && y < Height; r++)
+        for (int r = _scroll; r < _rows.Count && y < uh; r++)
         {
             var row = _rows[r];
             int h = RowHeight(r);
 
             if (row.Header != null)
             {
-                TextRenderer.DrawText(g, row.Header, Fonts.Get(8.5f, FontStyle.Bold),
-                    new Rectangle(16, y + 6, Width - 32, h - 6), Theme.TextFaint,
+                Dpi.Text(g, row.Header, Fonts.Get(8.5f, FontStyle.Bold),
+                    new Rectangle(16, y + 6, uw - 32, h - 6), Theme.TextFaint,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
                 y += h; continue;
             }
 
             int i = row.Index;
-            var rect = new Rectangle(Pad, y + 1, Width - Pad * 2, h - 2);
+            var rect = new Rectangle(Pad, y + 1, uw - Pad * 2, h - 2);
             bool selected = i == _selected, hover = r == _hoverRow;
 
             if (hover || selected)
@@ -1253,7 +1493,7 @@ public class DropPopup : Form
                 using var path = Draw.RoundedPath(rect, 10);
                 using var fill = new SolidBrush(selected
                     ? Color.FromArgb(hover ? 62 : 46, Theme.ActiveBlue)
-                    : Color.FromArgb(22, 255, 255, 255));
+                    : Theme.Ink(22));
                 g.FillPath(fill, path);
             }
 
@@ -1262,7 +1502,7 @@ public class DropPopup : Form
             if (!item.NoIcon)
             {
                 const int ic = 26;
-                var ico = item.Icon ?? AppIconGen.ForItem(item, ic);
+                var ico = item.Icon ?? AppIconGen.ForItem(item, Dpi.S(ic));
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                 g.DrawImage(ico, rect.X + 8, rect.Y + (rect.Height - ic) / 2, ic, ic);
                 g.InterpolationMode = InterpolationMode.Default;
@@ -1270,7 +1510,7 @@ public class DropPopup : Form
             }
 
             int rightPad = selected ? 34 : 12;
-            TextRenderer.DrawText(g, item.IsWindow && item.Title.Length > 0 ? item.Title : item.Name, Fonts.Get(9.5f),
+            Dpi.Text(g, item.IsWindow && item.Title.Length > 0 ? item.Title : item.Name, Fonts.Get(9.5f),
                 new Rectangle(textX, rect.Y, rect.Right - textX - rightPad, rect.Height),
                 Theme.TextPrimary,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -1286,17 +1526,17 @@ public class DropPopup : Form
         }
 
         // თხელი scroll-ინდიკატორი, როცა სია გრძელია
-        if (_rows.Count > 1 && (_scroll > 0 || y >= Height))
+        if (_rows.Count > 1 && (_scroll > 0 || y >= uh))
         {
-            float frac = _scroll / (float)Math.Max(1, _rows.Count - 1);
-            int barH = 36, barY = Pad + (int)((Height - Pad * 2 - barH) * frac);
-            using var sb = new SolidBrush(Color.FromArgb(46, 255, 255, 255));
-            using var bp = Draw.RoundedPath(new Rectangle(Width - 6, barY, 3, barH), 1);
+            float frac = _scroll / (float)Math.Max(1, MaxScroll());
+            int barH = 36, barY = Pad + (int)((uh - Pad * 2 - barH) * frac);
+            using var sb = new SolidBrush(Theme.Ink(46));
+            using var bp = Draw.RoundedPath(new Rectangle(uw - 6, barY, 3, barH), 1);
             g.FillPath(sb, bp);
         }
 
-        using var border = Draw.RoundedPath(new Rectangle(0, 0, Width - 1, Height - 1), Radius);
-        using var pen2 = new Pen(Color.FromArgb(46, 255, 255, 255), 1f);
+        using var border = Draw.RoundedPath(new Rectangle(0, 0, uw - 1, uh - 1), Radius);
+        using var pen2 = new Pen(Theme.Ink(46), 1f);
         g.DrawPath(pen2, border);
     }
 }
@@ -1334,33 +1574,34 @@ public class SegmentedControl : Control
     {
         base.OnMouseDown(e);
         if (_items.Length == 0 || e.Button != MouseButtons.Left) return;
-        int idx = (int)((e.X - 3) / ((Width - 6f) / _items.Length));
+        int idx = (int)((Dpi.Logical(e.Location).X - 3) / ((Dpi.Logical(Width) - 6f) / _items.Length));
         SelectedIndex = Math.Clamp(idx, 0, _items.Length - 1);
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
+        var (uw, uh) = Dpi.Begin(g, this);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        if (_items.Length == 0 || Width < 10 || Height < 10) return;
+        if (_items.Length == 0 || uw < 10 || uh < 10) return;
 
-        var track = new Rectangle(0, 0, Width - 1, Height - 1);
+        var track = new Rectangle(0, 0, uw - 1, uh - 1);
         using (var tp = Draw.RoundedPath(track, 10))
         {
-            using (var f = new SolidBrush(Color.FromArgb(18, 255, 255, 255))) g.FillPath(f, tp);
+            using (var f = new SolidBrush(Theme.Ink(18))) g.FillPath(f, tp);
             using (var p = new Pen(Theme.Hairline, 1f)) g.DrawPath(p, tp);
         }
 
-        float segW = (Width - 6f) / _items.Length;
-        var sel = new RectangleF(3 + segW * _sel, 3, segW, Height - 7);
+        float segW = (uw - 6f) / _items.Length;
+        var sel = new RectangleF(3 + segW * _sel, 3, segW, uh - 7);
         using (var sp = Draw.RoundedPathF(sel, 8))
         using (var sb = new SolidBrush(Theme.ActiveBlue))
             g.FillPath(sb, sp);
 
         for (int i = 0; i < _items.Length; i++)
         {
-            var r = new Rectangle((int)(3 + segW * i), 0, (int)segW, Height);
-            TextRenderer.DrawText(g, _items[i], Fonts.Get(9.5f), r,
+            var r = new Rectangle((int)(3 + segW * i), 0, (int)segW, uh);
+            Dpi.Text(g, _items[i], Fonts.Get(9.5f), r,
                 i == _sel ? Color.White : Theme.TextSecondary,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
@@ -1421,29 +1662,30 @@ public class SwitchRow : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
+        var (uw, uh) = Dpi.Begin(g, this);
         g.SmoothingMode   = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
         bool twoLine = !string.IsNullOrEmpty(Hint);
-        int textW = Width - TrackW - 16;
+        int textW = uw - TrackW - 16;
 
         if (twoLine)
         {
-            TextRenderer.DrawText(g, Caption, Fonts.Get(10f), new Rectangle(0, 2, textW, Height / 2),
+            Dpi.Text(g, Caption, Fonts.Get(10f), new Rectangle(0, 2, textW, uh / 2),
                 Theme.TextPrimary, TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis);
-            TextRenderer.DrawText(g, Hint, Fonts.Get(8.5f), new Rectangle(0, Height / 2, textW, Height / 2 - 2),
+            Dpi.Text(g, Hint, Fonts.Get(8.5f), new Rectangle(0, uh / 2, textW, uh / 2 - 2),
                 Theme.TextSecondary, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis);
         }
         else
         {
-            TextRenderer.DrawText(g, Caption, Fonts.Get(10f), new Rectangle(0, 0, textW, Height),
+            Dpi.Text(g, Caption, Fonts.Get(10f), new Rectangle(0, 0, textW, uh),
                 Theme.TextPrimary, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
         }
 
         // ---- switch ----
-        var track = new Rectangle(Width - TrackW, (Height - TrackH) / 2, TrackW, TrackH);
+        var track = new Rectangle(uw - TrackW, (uh - TrackH) / 2, TrackW, TrackH);
 
-        Color off = Color.FromArgb(70, 70, 78);
+        Color off = Theme.SwitchOff;
         Color on  = Theme.ActiveBlue;
         Color tc  = Blend(off, on, _anim);
         if (_hover) tc = ControlPaint.Light(tc, 0.10f);
@@ -1532,7 +1774,7 @@ public static class AppIconGen
         if (it.IsWindow) return Get(it.ProcName, it.Title, size);
 
         string kind = it.IsRegion ? "region" : "monitor";
-        var key = ("@" + kind, "", size);
+        var key = ("@" + kind, Theme.Light ? "light" : "", size);
         if (_cache.TryGetValue(key, out var cached)) return cached;
 
         Color accent = it.IsRegion ? Color.FromArgb(20, 184, 166) : Color.FromArgb(66, 133, 244);
@@ -1550,7 +1792,7 @@ public static class AppIconGen
             }
             int pad = (int)(size * 0.24f);
             Draw.Glyph(g, kind, new Rectangle(pad, pad, size - pad * 2, size - pad * 2),
-                ControlPaint.Light(accent, 0.45f));
+                Theme.Light ? accent : ControlPaint.Light(accent, 0.45f));
         }
         _cache[key] = bmp;
         return bmp;
@@ -1605,8 +1847,9 @@ public static class AppIconGen
     // პროცესის სახელიდან consistent ფერი
     private static (Color, Color) HashColors(string name)
     {
-        int h = Math.Abs(string.IsNullOrEmpty(name) ? 200 :
-                         name.ToLower().Aggregate(0, (a,c) => a * 31 + c)) % 360;
+        // ჯერ % და მერე Abs — Math.Abs(int.MinValue) გამონაკლისს ისვრის
+        int h = Math.Abs((string.IsNullOrEmpty(name) ? 200 :
+                          name.ToLower().Aggregate(0, (a,c) => a * 31 + c)) % 360);
         return (HslRgb(h, 0.75f, 0.58f), HslRgb(h, 0.82f, 0.36f));
     }
 
@@ -1665,6 +1908,8 @@ public class ProButton : Control
     protected override void OnMouseUp(MouseEventArgs e)   { _down=false; Invalidate(); base.OnMouseUp(e); }
     protected override void OnClick(EventArgs e)
     {
+        // მარჯვენა / შუა ღილაკი მიკროფონს აღარ თიშავს
+        if (e is MouseEventArgs m && m.Button != MouseButtons.Left) return;
         if (Style != ProButtonStyle.Record) { Active=!Active; ActiveChanged?.Invoke(this,e); }
         base.OnClick(e);
     }
@@ -1674,66 +1919,111 @@ public class ProButton : Control
         var g = e.Graphics;
         g.SmoothingMode   = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-        var rc = new Rectangle(0, 0, Width-1, Height-1);
+        var (uw, uh) = Dpi.Begin(g, this);
+        var rc = new Rectangle(0, 0, uw-1, uh-1);
         switch (Style)
         {
             case ProButtonStyle.Record: PaintRecord(g, rc); break;
             case ProButtonStyle.Square: PaintSquare(g, rc); break;
             default:                    PaintCircle(g, rc); break;
         }
+
+        if (!Enabled)
+        {
+            using var shade = new SolidBrush(Color.FromArgb(140, Theme.Bg));
+            if (Style == ProButtonStyle.Square)
+            {
+                using var path = Draw.RoundedPath(rc, Math.Max(8, (int)(uw * 0.28f)));
+                g.FillPath(shade, path);
+            }
+            else g.FillEllipse(shade, rc);
+        }
+    }
+
+    private Color RaisedFill()
+    {
+        if (!Active) return Color.FromArgb(150, 229, 233, 247);
+        if (_down) return Theme.ControlDown;
+        Color a = Theme.Control, b = Theme.ControlHover;
+        return Color.FromArgb((int)(a.R + (b.R - a.R) * _ha), (int)(a.G + (b.G - a.G) * _ha), (int)(a.B + (b.B - a.B) * _ha));
     }
 
     private void PaintCircle(Graphics g, Rectangle rc)
     {
-        int a = Active ? (_down ? 30 : (int)(20 + 18*_ha)) : 8;
-        using (var b = new SolidBrush(Color.FromArgb(a, 255,255,255))) g.FillEllipse(b, rc);
-        using (var p = new Pen(Color.FromArgb(Active ? 40 : 18, 255,255,255), 1f)) g.DrawEllipse(p, rc);
+        int uw = rc.Width + 1, uh = rc.Height + 1;   // ლოგიკური ზომა
+        if (Theme.Light)
+        {
+            var body = new RectangleF(2.5f, 1.5f, uw - 6, uh - 6);
+            if (Active && !_down) Draw.SoftShadow(g, body, body.Width / 2f);
+            using (var b = new SolidBrush(RaisedFill())) g.FillEllipse(b, body);
+            using (var p = new Pen(Theme.Ink(Active ? 30 + (int)(26 * _ha) : 22), 1f)) g.DrawEllipse(p, body);
+        }
+        else
+        {
+            int a = Active ? (_down ? 30 : (int)(20 + 18*_ha)) : 8;
+            using (var b = new SolidBrush(Color.FromArgb(a, 255,255,255))) g.FillEllipse(b, rc);
+            using (var p = new Pen(Color.FromArgb(Active ? 40 : 18, 255,255,255), 1f)) g.DrawEllipse(p, rc);
+        }
 
         // green audio level ring
         if (Level > 0.04f)
         {
             float sweep = Math.Min(359.9f, 360f * Level);
             int ga = (int)(120 + 135 * Level);
-            float lw = Math.Max(2f, Width * 0.055f);
+            float lw = Math.Max(2f, uw * 0.055f);
             using var lp = new Pen(Color.FromArgb(ga, 52, 210, 100), lw)
                 { StartCap = LineCap.Round, EndCap = LineCap.Round };
-            g.DrawArc(lp, new Rectangle(2, 2, Width-5, Height-5), -90f, sweep);
+            g.DrawArc(lp, new Rectangle(2, 2, uw-5, uh-5), -90f, sweep);
         }
 
-        int pad = Width/4;
-        Draw.Glyph(g, Glyph, new Rectangle(pad, pad, Width-pad*2, Height-pad*2),
-            Active ? Theme.TextPrimary : Theme.TextSecondary, Active ? (_hover?0.92f:0.72f) : 0.28f);
+        int pad = uw/4;
+        Draw.Glyph(g, Glyph, new Rectangle(pad, pad, uw-pad*2, uh-pad*2),
+            Active ? Theme.TextPrimary : Theme.TextSecondary, Active ? (_hover?0.92f:0.72f) : (_hover?0.75f:0.5f));
     }
 
     private void PaintSquare(Graphics g, Rectangle rc)
     {
-        int rad = Math.Max(8, (int)(Width * 0.28f));
+        int uw = rc.Width + 1, uh = rc.Height + 1;   // ლოგიკური ზომა
+        int rad = Math.Max(8, (int)(uw * 0.28f));
         Color tint = Accent ?? Color.FromArgb(255, 255, 255);
 
         int a = Accent.HasValue ? (_down ? 70 : (int)(46 + 30 * _ha))
                                 : (_down ? 30 : (int)(14 + 18 * _ha));
-        using (var path = Draw.RoundedPath(rc, rad))
+        if (Theme.Light)
         {
+            var body = new RectangleF(2.5f, 1.5f, uw - 6, uh - 6);
+            if (!_down) Draw.SoftShadow(g, body, rad - 2);
+            using var path = Draw.RoundedPathF(body, rad - 2);
+            using (var b = new SolidBrush(RaisedFill())) g.FillPath(b, path);
+            if (Accent.HasValue)
+                using (var b = new SolidBrush(Color.FromArgb(a / 2, tint))) g.FillPath(b, path);
+            using (var p = new Pen(Accent.HasValue ? Color.FromArgb(105, tint) : Theme.Ink(30 + (int)(26 * _ha)), 1f))
+                g.DrawPath(p, path);
+        }
+        else
+        {
+            using var path = Draw.RoundedPath(rc, rad);
             using (var b = new SolidBrush(Color.FromArgb(a, tint.R, tint.G, tint.B)))
                 g.FillPath(b, path);
             using (var p = new Pen(Color.FromArgb(Accent.HasValue ? 110 : 34, tint.R, tint.G, tint.B), 1f))
                 g.DrawPath(p, path);
         }
-        int pad = (int)(Width * 0.25f);
-        Draw.Glyph(g, Glyph, new Rectangle(pad, pad, Width-pad*2, Height-pad*2),
-            Accent.HasValue ? ControlPaint.Light(tint, 0.35f) : Theme.TextPrimary,
-            _hover ? 1f : 0.80f);
+        int pad = (int)(uw * 0.25f);
+        Color icon = !Accent.HasValue ? Theme.TextPrimary
+                   : Theme.Light ? tint : ControlPaint.Light(tint, 0.35f);
+        Draw.Glyph(g, Glyph, new Rectangle(pad, pad, uw-pad*2, uh-pad*2), icon, _hover ? 1f : 0.80f);
     }
 
     private void PaintRecord(Graphics g, Rectangle rc)
     {
+        int uw = rc.Width + 1, uh = rc.Height + 1;   // ლოგიკური ზომა
         // მკვრივი წითელი წრე თეთრი ცენტრალური წერტილით — გლოსის გარეშე
         float k = _down ? 0.94f : 1f + 0.03f * _ha;
         using (var ring = new Pen(Color.FromArgb((int)(70 + 70 * _ha), 242, 69, 77), 1.5f))
             g.DrawEllipse(ring, rc);
-        float pad = Width * 0.12f;
-        float cw = (Width - 1 - pad * 2) * k, ch = (Height - 1 - pad * 2) * k;
-        var inner = new RectangleF((Width - cw) / 2f, (Height - ch) / 2f, cw, ch);
+        float pad = uw * 0.12f;
+        float cw = (uw - 1 - pad * 2) * k, ch = (uh - 1 - pad * 2) * k;
+        var inner = new RectangleF((uw - cw) / 2f, (uh - ch) / 2f, cw, ch);
         Color fill = _down ? Color.FromArgb(214, 52, 60)
                    : Color.FromArgb(242, 69, 77);
         if (_hover && !_down) fill = Color.FromArgb(250, 88, 96);
@@ -1744,4 +2034,90 @@ public class ProButton : Control
     }
 
     protected override void Dispose(bool d) { if(d) _hTmr?.Dispose(); base.Dispose(d); }
+}
+
+// ====================== VolumeSlider — ხმის სიმაღლე + ცოცხალი დონე ======================
+public class VolumeSlider : Control
+{
+    private int _value = 100;
+    private float _level;
+    private bool _dragging;
+
+    public event EventHandler? ValueChanged;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int Value
+    {
+        get => _value;
+        set
+        {
+            int v = Math.Clamp(value, 0, 100);
+            if (v == _value) return;
+            _value = v; Invalidate(); ValueChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>შემომავალი ხმის დონე (0..1) — ზოლში მწვანედ ჩანს.</summary>
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public float Level
+    {
+        get => _level;
+        set { float v = Math.Clamp(value, 0f, 1f); if (MathF.Abs(v - _level) > 0.004f) { _level = v; Invalidate(); } }
+    }
+
+    private const int Knob = 12;
+    private const int TextW = 40;
+    private int TrackW => Math.Max(1, Dpi.Logical(Width) - TextW - Knob);
+
+    public VolumeSlider()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
+                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor |
+                 ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        BackColor = Color.Transparent; Cursor = Cursors.Hand;
+    }
+
+    private void SetFromX(int x) => Value = (int)Math.Round((x - Knob / 2f) * 100f / TrackW);
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button != MouseButtons.Left) return;
+        Focus(); _dragging = true; SetFromX(Dpi.Logical(e.Location).X);
+    }
+    protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if (_dragging) SetFromX(Dpi.Logical(e.Location).X); }
+    protected override void OnMouseUp(MouseEventArgs e) { base.OnMouseUp(e); _dragging = false; }
+    protected override void OnMouseWheel(MouseEventArgs e) { base.OnMouseWheel(e); Value += Math.Sign(e.Delta) * 5; }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        var (uw, uh) = Dpi.Begin(g, this);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        int cy = uh / 2;
+        var track = new Rectangle(Knob / 2, cy - 3, TrackW, 6);
+        float filled = TrackW * _value / 100f;
+
+        void Bar(float w, Color c)
+        {
+            if (w < 1f) return;
+            using var path = Draw.RoundedPathF(new RectangleF(track.X, track.Y, Math.Max(6f, w), track.Height), 3);
+            using var br = new SolidBrush(c);
+            g.FillPath(br, path);
+        }
+
+        Bar(TrackW, Theme.Ink(28));
+        Bar(filled, Color.FromArgb(110, Theme.ActiveBlue));
+        Bar(filled * _level, Color.FromArgb(52, 210, 100));
+
+        using (var kb = new SolidBrush(Color.White))
+            g.FillEllipse(kb, track.X + filled - Knob / 2f, cy - Knob / 2f, Knob, Knob);
+        if (Theme.Light)   // თეთრი სახელური ნათელ ფონზე რომ ჩანდეს
+            using (var edge = new Pen(Color.FromArgb(170, Theme.ActiveBlue), 1.4f))
+                g.DrawEllipse(edge, track.X + filled - Knob / 2f, cy - Knob / 2f, Knob - 0.5f, Knob - 0.5f);
+
+        Dpi.Text(g, _value + "%", Fonts.Get(8.5f), new Rectangle(uw - TextW, 0, TextW, uh),
+            Theme.TextSecondary, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+    }
 }

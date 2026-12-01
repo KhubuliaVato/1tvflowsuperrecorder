@@ -29,10 +29,10 @@ public class CountdownOverlay : Form
         ShowInTaskbar   = false;
         TopMost         = true;
         DoubleBuffered  = true;
-        BackColor       = Color.FromArgb(22, 24, 30);
-        ClientSize      = new Size(S, S);
+        BackColor       = Theme.BgTop;
+        ClientSize      = Dpi.Sz(S, S);
         Cursor          = Cursors.Hand;
-        Location        = new Point(target.X + (target.Width - S) / 2, target.Y + (target.Height - S) / 2);
+        Location        = new Point(target.X + (target.Width - Dpi.S(S)) / 2, target.Y + (target.Height - Dpi.S(S)) / 2);
 
         _t = new System.Windows.Forms.Timer { Interval = 16 };
         _t.Tick += (_, _) => Step();
@@ -91,13 +91,14 @@ public class CountdownOverlay : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
+        Dpi.Begin(g, this);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
         // რგოლი: ფონური ბილიკი + წითელი რკალი, რომელიც წამის განმავლობაში იკლებს
         const float w = 5f;
         var ring = new RectangleF(w + 10, w + 10, S - (w + 10) * 2, S - (w + 10) * 2);
-        using (var track = new Pen(Color.FromArgb(34, 255, 255, 255), w))
+        using (var track = new Pen(Theme.Ink(34), w))
             g.DrawEllipse(track, ring);
         if (_frac > 0.002f)
         {
@@ -202,7 +203,7 @@ public class RegionPickerForm : Form
             if (hint.IntersectsWith(clip))
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using var path = Draw.RoundedPath(hint, 20);
+                using var path = Draw.RoundedPath(hint, Dpi.S(20));
                 using (var b = new SolidBrush(Color.FromArgb(235, 24, 26, 33))) g.FillPath(b, path);
                 TextRenderer.DrawText(g, "გაავლე მართკუთხედი ჩასაწერ არეზე  ·  Esc — გაუქმება",
                     Fonts.Get(9.5f), hint, Theme.TextPrimary,
@@ -215,7 +216,7 @@ public class RegionPickerForm : Form
     {
         var wa = Screen.FromPoint(Cursor.Position).Bounds;
         var vs = SystemInformation.VirtualScreen;
-        return new Rectangle(wa.X - vs.X + wa.Width / 2 - 200, wa.Y - vs.Y + 48, 400, 40);
+        return new Rectangle(wa.X - vs.X + wa.Width / 2 - Dpi.S(200), wa.Y - vs.Y + Dpi.S(48), Dpi.S(400), Dpi.S(40));
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -229,8 +230,13 @@ public class RegionPickerForm : Form
     {
         if (!_drawing) return;
         var old = _cur;
-        int x = Math.Min(_start.X, e.X), y = Math.Min(_start.Y, e.Y);
-        _cur = new Rectangle(x, y, Math.Abs(_start.X - e.X), Math.Abs(_start.Y - e.Y));
+        // მონიშვნა იმ მონიტორს არ სცდება, სადაც დაიწყო — ჩაიწერება ზუსტად ის, რაც ჩანს
+        var vs = SystemInformation.VirtualScreen;
+        var scr = Screen.FromPoint(new Point(_start.X + vs.X, _start.Y + vs.Y)).Bounds;
+        scr.Offset(-vs.X, -vs.Y);
+        int ex = Math.Clamp(e.X, scr.Left, scr.Right), ey = Math.Clamp(e.Y, scr.Top, scr.Bottom);
+        int x = Math.Min(_start.X, ex), y = Math.Min(_start.Y, ey);
+        _cur = new Rectangle(x, y, Math.Abs(_start.X - ex), Math.Abs(_start.Y - ey));
 
         InvalidateSelection(old, _cur);
     }
@@ -248,7 +254,7 @@ public class RegionPickerForm : Form
             reg.Union(new Rectangle(r.X - f, r.Bottom - f, r.Width + 2 * f, f * 2));
             reg.Union(new Rectangle(r.X - f, r.Y - f, f * 2, r.Height + 2 * f));
             reg.Union(new Rectangle(r.Right - f, r.Y - f, f * 2, r.Height + 2 * f));
-            reg.Union(new Rectangle(r.X, Math.Max(0, r.Y - 44), 260, 48));
+            reg.Union(new Rectangle(r.X, Math.Max(0, r.Y - Dpi.S(44)), Dpi.S(260), Dpi.S(48)));
         }
         Invalidate(reg);
     }
@@ -286,11 +292,11 @@ public class RegionPickerForm : Form
 // ============================================================
 public class RegionAdjustOverlay : Form
 {
-    private const int M = 14;        // ფანჯრის დამატებითი ველი არის გარშემო (სახელურებისთვის)
-    private const int T = 4;         // ჩარჩოს სისქე
-    private const int HS = 12;       // სახელურის ზომა
+    private static readonly int M = Dpi.S(14);        // ფანჯრის დამატებითი ველი არის გარშემო (სახელურებისთვის)
+    private static readonly int T = Dpi.S(4);         // ჩარჩოს სისქე
+    private static readonly int HS = Dpi.S(12);       // სახელურის ზომა
     private const int MinSize = 64;
-    private const int ChipH = 26;
+    private static readonly int ChipH = Dpi.S(26);
 
     private enum Hit { None, Move, N, S, E, W, NE, NW, SE, SW }
 
@@ -379,9 +385,9 @@ public class RegionAdjustOverlay : Form
     private Rectangle Chip()
     {
         var sz = TextRenderer.MeasureText(ChipText, Fonts.Get(9f, FontStyle.Bold));
-        int w = Math.Min(sz.Width + 44, Math.Max(60, Inner.Width - 24));
+        int w = Math.Min(sz.Width + Dpi.S(44), Math.Max(Dpi.S(60), Inner.Width - Dpi.S(24)));
         var r = Inner;
-        return new Rectangle(r.X + (r.Width - w) / 2, r.Y + 10, w, ChipH);
+        return new Rectangle(r.X + (r.Width - w) / 2, r.Y + Dpi.S(10), w, ChipH);
     }
 
     private void ApplyShape()
@@ -435,13 +441,15 @@ public class RegionAdjustOverlay : Form
             return;
         }
 
-        var vs = SystemInformation.VirtualScreen;
+        // საზღვარი — ერთი მონიტორი: გადაადგილებისას კურსორის ქვეშ მყოფი, ზომის ცვლისას საწყისი
+        var vs = (_drag == Hit.Move ? Screen.FromPoint(Cursor.Position)
+                                    : Screen.FromRectangle(_dragArea)).Bounds;
         int dx = Cursor.Position.X - _dragCursor.X, dy = Cursor.Position.Y - _dragCursor.Y;
         int l = _dragArea.Left, t = _dragArea.Top, r = _dragArea.Right, b = _dragArea.Bottom;
 
         if (_drag == Hit.Move)
         {
-            int w = _dragArea.Width, h = _dragArea.Height;
+            int w = Math.Min(_dragArea.Width, vs.Width) & ~1, h = Math.Min(_dragArea.Height, vs.Height) & ~1;
             l = Math.Clamp(l + dx, vs.Left, vs.Right - w);
             t = Math.Clamp(t + dy, vs.Top, vs.Bottom - h);
             r = l + w; b = t + h;
@@ -482,11 +490,11 @@ public class RegionAdjustOverlay : Form
             using (var pen = new Pen(Color.FromArgb(70, 255, 255, 255), 1f))
                 g.DrawRectangle(pen, chip.X, chip.Y, chip.Width - 1, chip.Height - 1);
             TextRenderer.DrawText(g, ChipText, Fonts.Get(9f, FontStyle.Bold),
-                new Rectangle(chip.X + 26, chip.Y, chip.Width - 30, chip.Height), Color.White,
+                new Rectangle(chip.X + Dpi.S(26), chip.Y, chip.Width - Dpi.S(30), chip.Height), Color.White,
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
             // ⤧ — გადაადგილების ნიშანი
             using var ip = new Pen(Color.FromArgb(200, 255, 255, 255), 1.5f);
-            int cx = chip.X + 13, cy = chip.Y + ChipH / 2;
+            int cx = chip.X + Dpi.S(13), cy = chip.Y + ChipH / 2;
             g.DrawLine(ip, cx - 5, cy, cx + 5, cy);
             g.DrawLine(ip, cx, cy - 5, cx, cy + 5);
         }

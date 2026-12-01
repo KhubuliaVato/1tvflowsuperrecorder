@@ -14,7 +14,8 @@ public class BorderOverlay : Form
     // ⚠ CS_DROPSHADOW-ს ვერ ვიყენებთ: ჩრდილს DWM ხატავს ფანჯრის *გარეთ* და
     //   WDA_EXCLUDEFROMCAPTURE მას ვერ ფარავს — ჩანაწერში ჩრდილი დარჩებოდა.
 
-    public BorderOverlay(Rectangle targetBounds)
+    /// <param name="follow">თუ მოცემულია — ჩარჩო მიჰყვება ამ საზღვრებს (ცარიელი = დამალვა).</param>
+    public BorderOverlay(Rectangle targetBounds, Func<Rectangle>? follow = null)
     {
         this.FormBorderStyle = FormBorderStyle.None;
         this.StartPosition   = FormStartPosition.Manual;
@@ -32,7 +33,14 @@ public class BorderOverlay : Form
         {
             if (_blinkDir) { _alpha += 0.025; if (_alpha >= 1.0)  { _alpha = 1.0;  _blinkDir = false; } }
             else           { _alpha -= 0.025; if (_alpha <= 0.35) { _alpha = 0.35; _blinkDir = true;  } }
-            this.Opacity = _alpha;
+            bool visible = true;
+            if (follow != null)
+            {
+                var r = follow();
+                if (r.IsEmpty) visible = false;
+                else if (r != Bounds) { Bounds = r; Invalidate(); }
+            }
+            this.Opacity = visible ? _alpha : 0;
         };
         _blinkTimer.Start();
     }
@@ -76,63 +84,87 @@ public class MiniController : Form
 {
     private GlassButton btnPause;
     private GlassButton btnStop;
-    private AudioMeterBar meterSpeaker;
-    private AudioMeterBar meterMic;
+    private readonly GlassButton btnSpk, btnMic;
+    private readonly VolumeSlider volSpk, volMic;
     private System.Windows.Forms.Timer audioTimer;
     private System.Windows.Forms.Timer clockTimer;
 
     private RecorderService _service;
     private bool _stopRequested;
 
-    private DateTime _startTime = DateTime.Now;
-    private TimeSpan _accumulated = TimeSpan.Zero;
+    // Stopwatch — სისტემის საათის შეცვლა ტაიმერს აღარ ამახინჯებს
+    private readonly System.Diagnostics.Stopwatch _elapsed = System.Diagnostics.Stopwatch.StartNew();
     private bool _blinkOn = true;
     private string _timeText = "00:00";
     private float _spkDisplay, _micDisplay;
 
-    private const int MW = 352, MH = 66, MRadius = 20;
+    private const int MW = 404, MH = 72, MRadius = 20;
 
     // ⚠ CS_DROPSHADOW განზრახ არ გვაქვს: ჩრდილი DWM-ის მიერ ფანჯრის გარეთ იხატება
     //   და WDA_EXCLUDEFROMCAPTURE-ს არ ემორჩილება → ჩანაწერში ჩრდილი რჩებოდა.
 
-    public MiniController(RecorderService service, Rectangle targetBounds, bool recordMic, bool recordSpeaker)
+    public MiniController(RecorderService service, AppSettings cfg, Rectangle targetBounds)
     {
         _service = service;
 
         this.FormBorderStyle = FormBorderStyle.None;
-        this.ClientSize      = new Size(MW, MH);
+        this.ClientSize      = new Size(MW, MH);   // ბოლოს Dpi.ScaleTree გაზრდის
         this.TopMost         = true;
         this.ShowInTaskbar   = false;
-        this.BackColor       = Color.FromArgb(24, 26, 33);
+        this.BackColor       = Theme.ChromeTop;
         this.DoubleBuffered  = true;
         this.StartPosition   = FormStartPosition.Manual;
 
-        int centerX = targetBounds.X + (targetBounds.Width  - MW) / 2;
-        int centerY = targetBounds.Y + 15;
-        this.Location = new Point(centerX, centerY);
+        int centerX = targetBounds.X + (targetBounds.Width  - Dpi.S(MW)) / 2;
+        int centerY = targetBounds.Y + Dpi.S(15);
+        // ეკრანს არ გასცდეს (მაქსიმიზებული ან კიდეზე მდგომი ფანჯრის ჩაწერისას)
+        var wa = Screen.FromRectangle(targetBounds).WorkingArea;
+        this.Location = new Point(Math.Clamp(centerX, wa.Left, Math.Max(wa.Left, wa.Right - Dpi.S(MW))),
+                                  Math.Clamp(centerY, wa.Top,  Math.Max(wa.Top,  wa.Bottom - Dpi.S(MH))));
         this.MouseDown += (s, e) => { if (e.Button == MouseButtons.Left) Native.Drag(Handle); };
 
-        meterSpeaker = new AudioMeterBar { Location = new Point(100, 22), Size = new Size(120, 6) };
-        meterMic     = new AudioMeterBar { Location = new Point(100, 38), Size = new Size(120, 6) };
+        btnSpk = new GlassButton { Flat = true, CornerRadius = 9, Location = new Point(100, 6), Size = new Size(30, 28) };
+        btnMic = new GlassButton { Flat = true, CornerRadius = 9, Location = new Point(100, 38), Size = new Size(30, 28) };
+        volSpk = new VolumeSlider { Value = cfg.SpeakerVolume, Location = new Point(136, 8),  Size = new Size(150, 24) };
+        volMic = new VolumeSlider { Value = cfg.MicVolume,     Location = new Point(136, 40), Size = new Size(150, 24) };
 
-        btnPause = new GlassButton { Icon="pause", Caption="", CornerRadius=14, Location=new Point(240, 13), Size=new Size(44, 40) };
+        btnSpk.Click += (s, e) => { _service.SetAudioEnabled(_service.MicOn, !_service.SpeakerOn); UpdateAudioButtons(); };
+        btnMic.Click += (s, e) =>
+        {
+            bool on = !_service.MicOn;
+            if (on) AudioMeter.StartMicMonitoring();     // ჩაწერამდე გამორთული მიკის ინდიკატორი
+            _service.SetAudioEnabled(on, _service.SpeakerOn);
+            UpdateAudioButtons();
+        };
+        EventHandler volumeChanged = (s, e) =>
+        {
+            cfg.MicVolume = volMic.Value; cfg.SpeakerVolume = volSpk.Value;
+            _service.SetVolumes(volMic.Value, volSpk.Value);
+        };
+        volSpk.ValueChanged += volumeChanged;
+        volMic.ValueChanged += volumeChanged;
+        FormClosed += (s, e) => cfg.Save();
+        UpdateAudioButtons();
+
+        btnPause = new GlassButton { Icon="pause", Caption="", CornerRadius=14, Location=new Point(296, 16), Size=new Size(44, 40) };
         btnPause.Click += (s, e) => TriggerPause();
 
-        btnStop  = new GlassButton { Icon="stop", Caption="", CornerRadius=14, Accent=Theme.DangerRed, Location=new Point(290, 13), Size=new Size(44, 40) };
+        btnStop  = new GlassButton { Icon="stop", Caption="", CornerRadius=14, Accent=Theme.DangerRed, Location=new Point(346, 16), Size=new Size(44, 40) };
         btnStop.Click += (s, e) => TriggerStop();
 
-        this.Controls.AddRange(new Control[] { meterSpeaker, meterMic, btnPause, btnStop });
+        this.Controls.AddRange(new Control[] { btnSpk, btnMic, volSpk, volMic, btnPause, btnStop });
+        Dpi.ScaleTree(this);
 
         audioTimer = new System.Windows.Forms.Timer { Interval = 60 };
         audioTimer.Tick += (s, e) =>
         {
             // ზოლი მხოლოდ იმას აჩვენებს, რასაც რეალურად ვწერთ (გამორთული მიკი სხვა აპის ხმაზე აღარ რეაგირებს)
-            float spk = recordSpeaker ? AudioMeter.GetSpeakerPeak() : 0f;
-            float mic = recordMic     ? AudioMeter.GetMicPeak()     : 0f;
+            float spk = _service.SpeakerOn ? AudioMeter.GetSpeakerPeak() : 0f;
+            float mic = _service.MicOn     ? AudioMeter.GetMicPeak()     : 0f;
             _spkDisplay = spk > _spkDisplay ? spk : _spkDisplay * 0.78f + spk * 0.22f;
             _micDisplay = mic > _micDisplay ? mic : _micDisplay * 0.78f + mic * 0.22f;
-            meterSpeaker.Level = _spkDisplay;
-            meterMic.Level     = _micDisplay;
+            volSpk.Level = _spkDisplay;
+            volMic.Level = _micDisplay;
         };
         audioTimer.Start();
 
@@ -141,11 +173,11 @@ public class MiniController : Form
         {
             if (!_service.IsPaused)
             {
-                var total = _accumulated + (DateTime.Now - _startTime);
+                var total = _elapsed.Elapsed;
                 _timeText = $"{(int)total.TotalMinutes:00}:{total.Seconds:00}";
             }
             _blinkOn = _service.IsPaused ? true : !_blinkOn;
-            Invalidate(new Rectangle(0, 0, 100, MH));
+            Invalidate(Dpi.R(0, 0, 100, MH));
         };
         clockTimer.Start();
     }
@@ -153,7 +185,7 @@ public class MiniController : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), MRadius);
+        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), Dpi.S(MRadius));
         this.Region = new Region(p);
         Native.ExcludeFromCapture(Handle);   // ← ვიდეოში არ ჩანს
     }
@@ -161,13 +193,25 @@ public class MiniController : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
+        var (uw, uh) = Dpi.Begin(g, this);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var rect = new Rectangle(0, 0, Width, Height);
-        using (var bg = new SolidBrush(Color.FromArgb(24, 26, 33)))
+        var rect = new Rectangle(0, 0, uw, uh);
+        using (var bg = new SolidBrush(Theme.ChromeTop))
             g.FillRectangle(bg, rect);
-        using (var path = Draw.RoundedPath(new Rectangle(0,0,Width-1,Height-1), MRadius))
+        using (var path = Draw.RoundedPath(new Rectangle(0,0,uw-1,uh-1), MRadius))
         using (var pen  = new Pen(Theme.Hairline, 1f))
             g.DrawPath(pen, path);
+
+        if (_savePercent >= 0)
+        {
+            Dpi.Text(g, $"ვიდეო ინახება…  {_savePercent}%", Fonts.Get(11f, FontStyle.Bold),
+                new Rectangle(0, 0, uw, MH - 10), Theme.TextPrimary,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            using (var back = new SolidBrush(Theme.Ink(30))) g.FillRectangle(back, 24, MH - 18, uw - 48, 5);
+            using (var done = new SolidBrush(Theme.ActiveBlue))
+                g.FillRectangle(done, 24, MH - 18, (uw - 48) * _savePercent / 100, 5);
+            return;
+        }
 
         if (_blinkOn)
         {
@@ -175,8 +219,17 @@ public class MiniController : Form
             g.FillEllipse(dot, 18, MH/2-6, 12, 12);
         }
 
-        TextRenderer.DrawText(g, _timeText, Fonts.Get(13f, FontStyle.Bold),
+        Dpi.Text(g, _timeText, Fonts.Get(13f, FontStyle.Bold),
             new Rectangle(34, 0, 62, MH), Theme.TextPrimary, TextFormatFlags.Left|TextFormatFlags.VerticalCenter);
+    }
+
+    private void UpdateAudioButtons()
+    {
+        btnSpk.Icon = _service.SpeakerOn ? "csound" : "cmutesound";
+        btnMic.Icon = _service.MicOn ? "mic" : "micoff";
+        btnSpk.Accent = _service.SpeakerOn ? null : Theme.DangerRed;
+        btnMic.Accent = _service.MicOn ? null : Theme.DangerRed;
+        btnSpk.Invalidate(); btnMic.Invalidate();
     }
 
     // --- Public hotkey entry points ---
@@ -186,12 +239,12 @@ public class MiniController : Form
         if (InvokeRequired) { Invoke(TriggerPause); return; }
         if (_service.IsPaused)
         {
-            _service.Resume(); _startTime = DateTime.Now;
+            _service.Resume(); _elapsed.Start();
             btnPause.Icon = "pause"; btnPause.Invalidate();
         }
         else
         {
-            _service.Pause(); _accumulated += DateTime.Now - _startTime;
+            _service.Pause(); _elapsed.Stop();
             btnPause.Icon = "start"; btnPause.Invalidate();
         }
     }
@@ -204,8 +257,35 @@ public class MiniController : Form
         _stopRequested = true;
         audioTimer.Stop(); clockTimer.Stop();
         btnPause.Enabled = false; btnStop.Enabled = false;
+        WatchSaving();
         try { _service.Stop(); }
         catch { CloseSilently(); throw; }
+    }
+
+    // დიდი ჩანაწერის გადაწყობას რამდენიმე წამი სჭირდება — პანელზე პროგრესი ჩანს
+    private System.Windows.Forms.Timer? _saveTimer;
+    private int _savePercent = -1;
+
+    private void WatchSaving()
+    {
+        _saveTimer = new System.Windows.Forms.Timer { Interval = 200 };
+        _saveTimer.Tick += (s, e) =>
+        {
+            if (!_service.IsSaving) return;
+            int percent = (int)(_service.SaveProgress * 100);
+            if (percent == _savePercent) return;
+            if (_savePercent < 0)
+                foreach (Control c in Controls) c.Visible = false;
+            _savePercent = percent;
+            Invalidate();
+        };
+        _saveTimer.Start();
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        _saveTimer?.Dispose();
+        base.OnFormClosed(e);
     }
 
     /// <summary>დახურვა რეკორდერზე ზემოქმედების გარეშე.</summary>
@@ -292,12 +372,17 @@ public class SnippingForm : Form
     {
         try
         {
-            using Bitmap cropped = new Bitmap(_currentRect.Width, _currentRect.Height);
+            // ეკრანს გარეთ გატანილი მაუსი შავ ზოლს არ უნდა ტოვებდეს
+            var area = Rectangle.Intersect(_currentRect, new Rectangle(Point.Empty, _screenShot.Size));
+            if (area.Width <= 0 || area.Height <= 0) return;
+            using Bitmap cropped = new Bitmap(area.Width, area.Height);
             using (Graphics g = Graphics.FromImage(cropped))
-                g.DrawImage(_screenShot, new Rectangle(0,0,cropped.Width,cropped.Height), _currentRect, GraphicsUnit.Pixel);
+                g.DrawImage(_screenShot, new Rectangle(0,0,cropped.Width,cropped.Height), area, GraphicsUnit.Pixel);
 
             Directory.CreateDirectory(_savePath);
-            string fullPath = Path.Combine(_savePath, $"Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+            // ერთ წამში ორი სქრინშოტი ერთმანეთს აღარ გადააწერს
+            string fullPath = FileNaming.Unique(
+                Path.Combine(_savePath, $"Screenshot_{DateTime.Now:yyyyMMdd_HHmmss}.png"));
             cropped.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
             SavedPath = fullPath;
         }
@@ -347,7 +432,7 @@ public class NamePromptDialog : Form
 
         // TextBox-ს ჩარჩო არ აქვს — ფონად ვსვამთ Panel-ს
         // ⚠ GlassBottom გამჭვირვალეა (alpha 14) — TextBox ამას არ იღებს → მყარი ფერი
-        var solidDark = Color.FromArgb(30, 32, 39);
+        var solidDark = Theme.InputBg;
         var frame = new Panel
         {
             BackColor = solidDark,
@@ -355,7 +440,7 @@ public class NamePromptDialog : Form
         };
         frame.Paint += (s2, e2) =>
         {
-            using var p = Draw.RoundedPath(new Rectangle(0, 0, frame.Width - 1, frame.Height - 1), 10);
+            using var p = Draw.RoundedPath(new Rectangle(0, 0, frame.Width - 1, frame.Height - 1), Dpi.S(10));
             using var pen = new Pen(Theme.Hairline, 1f);
             e2.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             e2.Graphics.DrawPath(pen, p);
@@ -387,6 +472,10 @@ public class NamePromptDialog : Form
         btnOk.Click += (s, e) => { DialogResult = DialogResult.OK; Close(); };
 
         Controls.AddRange(new Control[] { lbl, frame, btnCancel, btnOk });
+        Dpi.ScaleTree(this);
+        // კუთხეები მომრგვალებულია, თორემ ფონზე ოთხკუთხა ლაქად ჩანდა
+        using (var shape = Draw.RoundedPath(new Rectangle(Point.Empty, frame.Size), Dpi.S(10)))
+            frame.Region = new Region(shape);
 
         KeyDown += (s, e) =>
         {
@@ -409,13 +498,14 @@ public class NamePromptDialog : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), DR);
+        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), Dpi.S(DR));
         Region = new Region(p);
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        Glass.Surface(e.Graphics, new Rectangle(0, 0, Width, Height), DR);
+        var (uw, uh) = Dpi.Begin(e.Graphics, this);
+        Glass.Surface(e.Graphics, new Rectangle(0, 0, uw, uh), DR);
     }
 }
 
@@ -440,8 +530,7 @@ public static class FileNaming
             }
             catch { /* ჯერ დაბლოკილია */ }
 
-            Application.DoEvents();
-            System.Threading.Thread.Sleep(150);
+            System.Threading.Thread.Sleep(150);   // ფონურ thread-ზე იძახება — UI არ იყინება
         }
         return File.Exists(path);
     }
@@ -481,7 +570,7 @@ public static class FileNaming
     }
 
     /// <summary>თუ ასეთი სახელი უკვე არსებობს — ამატებს (1), (2)...</summary>
-    private static string Unique(string path)
+    public static string Unique(string path)
     {
         if (!File.Exists(path)) return path;
         string dir  = Path.GetDirectoryName(path) ?? "";
@@ -574,17 +663,18 @@ public class ScreenshotViewer : Form
         var wa = (Screen.FromPoint(Cursor.Position) ?? Screen.PrimaryScreen)?.WorkingArea
                  ?? new Rectangle(0, 0, 1920, 1080);
         const int TargetW = 960, TargetH = 640;   // ← ერთი, მუდმივი ზომა ყველა სქრინშოტისთვის
-        int dw = Math.Min(TargetW, (int)(wa.Width  * 0.82));
-        int dh = Math.Min(TargetH, (int)(wa.Height * 0.82) - TB - PAD);
+        int dw = Math.Min(TargetW, (int)(wa.Width  / Dpi.K * 0.82));
+        int dh = Math.Min(TargetH, (int)(wa.Height / Dpi.K * 0.82) - TB - PAD);
 
         // საწყისი "fit" ზუმი — სურათი მთლიანად ეტევა კანვასში, პატარა სურათს არ ვზრდით 100%-ზე მეტად
-        _fitZoom = Math.Min((float)dw / _base.Width, (float)dh / _base.Height);
+        int pw = Dpi.S(dw), ph = Dpi.S(dh);     // ტილოს ზომა პიქსელებში
+        _fitZoom = Math.Min((float)pw / _base.Width, (float)ph / _base.Height);
         _fitZoom = Math.Min(_fitZoom, 1f);
         _zoom    = _fitZoom;
         _zoomMin = Math.Min(_fitZoom, 0.15f);
         _zoomMax = Math.Max(_fitZoom * 6f, 4f);
-        _panX = (dw - _base.Width  * _zoom) / 2f;
-        _panY = (dh - _base.Height * _zoom) / 2f;
+        _panX = (pw - _base.Width  * _zoom) / 2f;
+        _panY = (ph - _base.Height * _zoom) / 2f;
 
         FormBorderStyle = FormBorderStyle.None;
         StartPosition   = FormStartPosition.CenterScreen;
@@ -595,7 +685,7 @@ public class ScreenshotViewer : Form
         KeyPreview      = true;
 
         // drag only from toolbar strip
-        MouseDown += (s, e) => { if (e.Button == MouseButtons.Left && e.Y < TB) Native.Drag(Handle); };
+        MouseDown += (s, e) => { if (e.Button == MouseButtons.Left && e.Y < Dpi.S(TB)) Native.Drag(Handle); };
 
         // --- canvas ---
         _canvas = new SmoothCanvas
@@ -605,10 +695,10 @@ public class ScreenshotViewer : Form
             BackColor = Color.Black,
             Cursor = Cursors.Hand
         };
-        _canvas.BackColor = Color.FromArgb(12, 13, 17);
+        _canvas.BackColor = Theme.Light ? Theme.Well : Color.FromArgb(12, 13, 17);
         _canvas.Resize += (s2, e2) =>
         {
-            using var cp = Draw.RoundedPath(new Rectangle(0, 0, _canvas.Width, _canvas.Height), 12);
+            using var cp = Draw.RoundedPath(new Rectangle(0, 0, _canvas.Width, _canvas.Height), Dpi.S(12));
             _canvas.Region = new Region(cp);
         };
         _canvas.Paint      += CanvasPaint;
@@ -671,11 +761,12 @@ public class ScreenshotViewer : Form
             dp.Paint += (s, e) =>
             {
                 bool sel = Palette[idx] == _penColor && _penMode;
+                Dpi.Begin(e.Graphics, dp);
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 int grow = (hover && !sel) ? 1 : 0;
                 using (var fill = new SolidBrush(Palette[idx]))
                     e.Graphics.FillEllipse(fill, 2 - grow, 2 - grow, dot - 4 + grow * 2, dot - 4 + grow * 2);
-                using var ring = new Pen(Color.FromArgb(sel ? 235 : hover ? 130 : 55, 255, 255, 255), sel ? 2.2f : hover ? 1.4f : 1f);
+                using var ring = new Pen(Theme.Ink(sel ? 235 : hover ? 130 : 55), sel ? 2.2f : hover ? 1.4f : 1f);
                 e.Graphics.DrawEllipse(ring, sel ? 1 : 0.5f, sel ? 1 : 0.5f, dot - (sel ? 3 : 1), dot - (sel ? 3 : 1));
             };
             dp.MouseEnter += (s, e) => { hover = true;  dp.Invalidate(); };
@@ -701,13 +792,14 @@ public class ScreenshotViewer : Form
         };
         btnReveal.Paint += (s, e) =>
         {
+            var (pw2, ph2) = Dpi.Begin(e.Graphics, btnReveal);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             if (revealHover)
-                using (var hb = new SolidBrush(Color.FromArgb(20, 255, 255, 255)))
-                    e.Graphics.FillEllipse(hb, 0, 0, btnReveal.Width, btnReveal.Height);
+                using (var hb = new SolidBrush(Theme.Ink(20)))
+                    e.Graphics.FillEllipse(hb, 0, 0, pw2, ph2);
             Icons.DrawOrGlyph(e.Graphics, "folder",
-                new Rectangle(7, 7, btnReveal.Width - 14, btnReveal.Height - 14),
-                revealHover ? Theme.TextPrimary : Color.FromArgb(190, 196, 209));
+                new Rectangle(7, 7, pw2 - 14, ph2 - 14),
+                revealHover ? Theme.TextPrimary : Theme.IconMuted);
         };
         btnReveal.MouseEnter += (s, e) => { revealHover = true;  btnReveal.Invalidate(); };
         btnReveal.MouseLeave += (s, e) => { revealHover = false; btnReveal.Invalidate(); };
@@ -722,13 +814,14 @@ public class ScreenshotViewer : Form
         };
         _btnClose.Paint += (s, e) =>
         {
+            var (pw2, ph2) = Dpi.Begin(e.Graphics, _btnClose);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             if (closeHover)
                 using (var hb = new SolidBrush(Color.FromArgb(26, 255, 70, 80)))
-                    e.Graphics.FillEllipse(hb, 0, 0, _btnClose.Width, _btnClose.Height);
+                    e.Graphics.FillEllipse(hb, 0, 0, pw2, ph2);
             Icons.DrawOrGlyph(e.Graphics, "closex",
-                new Rectangle(8, 8, _btnClose.Width - 16, _btnClose.Height - 16),
-                closeHover ? Theme.RecordRed : Color.FromArgb(190, 196, 209));
+                new Rectangle(8, 8, pw2 - 16, ph2 - 16),
+                closeHover ? Theme.RecordRed : Theme.IconMuted);
         };
         _btnClose.MouseEnter += (s, e) => { closeHover = true;  _btnClose.Invalidate(); };
         _btnClose.MouseLeave += (s, e) => { closeHover = false; _btnClose.Invalidate(); };
@@ -737,6 +830,7 @@ public class ScreenshotViewer : Form
         var ctrls = new List<Control> { _canvas, _btnCopy, _btnSave, _btnPen, _btnClear, btnReveal, _btnClose };
         ctrls.AddRange(_dots);
         Controls.AddRange(ctrls.ToArray());
+        Dpi.ScaleTree(this);
 
         KeyDown += (s, e) =>
         {
@@ -749,7 +843,7 @@ public class ScreenshotViewer : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), CR);
+        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), Dpi.S(CR));
         Region = new Region(p);
         Native.ForceForeground(Handle);
     }
@@ -775,7 +869,7 @@ public class ScreenshotViewer : Form
         _panY = canvasPt.Y - iy * _zoom;
         ClampPan();
         _canvas.Invalidate();
-        Invalidate(new Rectangle(0, 0, Width, TB));
+        Invalidate(new Rectangle(0, 0, Width, Dpi.S(TB)));
     }
 
     private void ClampPan()
@@ -789,24 +883,25 @@ public class ScreenshotViewer : Form
     protected override void OnPaint(PaintEventArgs e)
     {
         // ← ღია ვარიანტი: ბნელ სქრინშოტზეც მკვეთრად უნდა ჩანდეს ინსტრუმენტების ზოლი
-        Glass.Surface(e.Graphics, new Rectangle(0, 0, Width, Height), CR, Theme.LightBgTop, Theme.LightBgBottom);
-
         var g = e.Graphics;
+        var (uw, uh) = Dpi.Begin(g, this);
+        Glass.Surface(g, new Rectangle(0, 0, uw, uh), CR, Theme.LightBgTop, Theme.LightBgBottom);
+
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
         // ჯგუფებს შორის გამყოფი
-        using (var sep = new Pen(Color.FromArgb(40, 255, 255, 255), 1f))
+        using (var sep = new Pen(Theme.Ink(40), 1f))
             g.DrawLine(sep, _sepX, (TB - 22) / 2, _sepX, (TB + 22) / 2);
 
         // ზომა და ზუმი — ინსტრუმენტების ზოლის მარჯვენა მხარეს
         string info = $"{_base.Width} × {_base.Height}  ·  {Math.Round(_zoom * 100)}%";
-        var infoRect = new Rectangle(_sepX + 60, 0, ClientSize.Width - (_sepX + 60) - 12 - 36 - 40 - 12, TB);
-        TextRenderer.DrawText(g, info, Fonts.Get(9f), infoRect, Theme.TextSecondary,
+        var infoRect = new Rectangle(_sepX + 60, 0, uw - (_sepX + 60) - 12 - 36 - 40 - 12, TB);
+        Dpi.Text(g, info, Fonts.Get(9f), infoRect, Theme.TextSecondary,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
         // ინსტრუმენტების ზოლისა და ტილოს გამყოფი ხაზი
-        using var pen = new Pen(Color.FromArgb(26, 255, 255, 255), 1f);
-        g.DrawLine(pen, PAD, TB - 1, Width - PAD, TB - 1);
+        using var pen = new Pen(Theme.Ink(26), 1f);
+        g.DrawLine(pen, PAD, TB - 1, uw - PAD, TB - 1);
     }
 
     private static void DrawGroupChip(Graphics g, Rectangle r)
@@ -814,9 +909,9 @@ public class ScreenshotViewer : Form
         if (r.Width <= 0 || r.Height <= 0) return;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = Draw.RoundedPath(r, r.Height / 2);
-        using (var fill = new SolidBrush(Color.FromArgb(16, 0, 0, 0)))
+        using (var fill = new SolidBrush(Color.FromArgb(Theme.Light ? 8 : 16, 0, 0, 0)))
             g.FillPath(fill, path);
-        using var edge = new Pen(Color.FromArgb(20, 255, 255, 255), 1f);
+        using var edge = new Pen(Theme.Ink(20), 1f);
         g.DrawPath(edge, path);
     }
 
@@ -876,7 +971,7 @@ public class ScreenshotViewer : Form
 
     private void DrawSegment(Point a, Point b)
     {
-        float imgW = Math.Max(2f, _displayPenW / Math.Max(_zoom, 0.0001f));
+        float imgW = Math.Max(2f, Dpi.S(_displayPenW) / Math.Max(_zoom, 0.0001f));
 
         using var g   = Graphics.FromImage(_ink);
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -950,7 +1045,12 @@ public class ScreenshotViewer : Form
             Clipboard.SetImage(merged);
             FlashButton(_btnCopy, Color.FromArgb(52, 210, 100));
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // clipboard შეიძლება სხვა პროგრამას ეკავოს — ჩუმად აღარ იკარგება
+            AppLog.Write("ScreenshotViewer.Copy", ex);
+            FlashButton(_btnCopy, Theme.DangerRed);
+        }
     }
 
     protected override void Dispose(bool disposing)

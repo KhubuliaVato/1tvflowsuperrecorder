@@ -22,12 +22,12 @@ class KeyCapturePopup : Form
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar   = false;
         TopMost         = true;
-        BackColor       = Color.FromArgb(30, 32, 39);
-        ClientSize      = new Size(220, 44);
+        BackColor       = Theme.InputBg;
+        ClientSize      = Dpi.Sz(220, 44);
         StartPosition   = FormStartPosition.Manual;
         KeyPreview      = true;
 
-        var pt = anchor.PointToScreen(new Point(0, anchor.Height + 4));
+        var pt = anchor.PointToScreen(new Point(0, anchor.Height + Dpi.S(4)));
         Location = pt;
 
         var lbl = new Label
@@ -39,12 +39,14 @@ class KeyCapturePopup : Form
         };
         Controls.Add(lbl);
         KeyDown += OnKey;
+        // PrintScreen-ს Windows მხოლოდ KeyUp-ზე აგზავნის
+        KeyUp += (s, e) => { if (e.KeyCode == Keys.PrintScreen) OnKey(s, e); };
     }
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), 14);
+        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), Dpi.S(14));
         Region = new Region(p);
     }
 
@@ -53,7 +55,8 @@ class KeyCapturePopup : Form
         if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return; }
 
         Keys actual = e.KeyCode & ~Keys.Modifiers;
-        if (actual == Keys.None || actual == Keys.ControlKey || actual == Keys.ShiftKey || actual == Keys.Menu)
+        if (actual == Keys.None || actual == Keys.ControlKey || actual == Keys.ShiftKey || actual == Keys.Menu
+            || actual == Keys.LWin || actual == Keys.RWin)
             return;
 
         CapturedMods = 0;
@@ -69,23 +72,30 @@ class KeyCapturePopup : Form
 // ============================================================
 // Hotkey row — label + key button + clear
 // ============================================================
-class HotkeyRow : Control
+class HotkeyRow : Control, ISelfScaled
 {
     public HotkeyBinding Binding { get; }
     private GlassButton _btnKey;
     private GlassButton _btnClear;
 
-    private const int BtnH = 32, KeyW = 140, ClearW = 32;
+    // კომპაქტური რიგი — ხელსაწყოების ორსვეტიანი სიისთვის
+    private readonly bool _compact;
+    private int BtnH => _compact ? 30 : 32;
+    private int KeyW => _compact ? 94 : 140;
+    private int ClearW => _compact ? 26 : 32;
+    private int Space => _compact ? 4 : 8;
 
-    public HotkeyRow(HotkeyBinding binding)
+    public HotkeyRow(HotkeyBinding binding, bool compact = false)
     {
         Binding = binding;
+        _compact = compact;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint
                | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor
                | ControlStyles.ResizeRedraw, true);
         BackColor = Color.Transparent;
 
-        _btnKey = new GlassButton { Caption = KeyLabel(), Icon = "", CornerRadius = 10, Size = new Size(KeyW, BtnH) };
+        _btnKey = new GlassButton { Caption = KeyLabel(), Icon = "", CornerRadius = 10, Size = Dpi.Sz(KeyW, BtnH),
+                                    TextSize = compact ? 8.5f : 10.5f };
         _btnKey.Click += (s, e) =>
         {
             using var pop = new KeyCapturePopup(_btnKey);
@@ -97,7 +107,7 @@ class HotkeyRow : Control
             }
         };
 
-        _btnClear = new GlassButton { Caption = "", Icon = "closex", CornerRadius = 10, Size = new Size(ClearW, BtnH) };
+        _btnClear = new GlassButton { Caption = "", Icon = "closex", CornerRadius = 10, Size = Dpi.Sz(ClearW, BtnH) };
         _btnClear.Click += (s, e) =>
         {
             Binding.Modifiers = 0;
@@ -121,18 +131,19 @@ class HotkeyRow : Control
     protected override void OnResize(EventArgs e)
     {
         base.OnResize(e);
-        int y = (Height - BtnH) / 2;
-        _btnClear.Location = new Point(Width - ClearW, y);
-        _btnKey.Location   = new Point(Width - ClearW - 8 - KeyW, y);
+        int y = (Height - Dpi.S(BtnH)) / 2;
+        _btnClear.Location = new Point(Width - Dpi.S(ClearW), y);
+        _btnKey.Location   = new Point(Width - Dpi.S(ClearW + Space + KeyW), y);
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
+        var (uw, uh) = Dpi.Begin(g, this);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         Fonts.ApplyHint(g);
-        TextRenderer.DrawText(g, Binding.ActionName, Fonts.Get(10f),
-            new Rectangle(0, 0, Width - KeyW - ClearW - 20, Height),
+        Dpi.Text(g, Binding.ActionName, Fonts.Get(_compact ? 8.5f : 10f),
+            new Rectangle(0, 0, uw - KeyW - ClearW - Space - (_compact ? 0 : 12), uh),
             Theme.TextPrimary,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
     }
@@ -146,14 +157,20 @@ public class SettingsWindow : Form
     private readonly HotkeyManager _hm;
     private readonly AppSettings   _settings;
     private readonly List<HotkeyBinding> _workingCopy;
-    private readonly List<HotkeyRow> _rows = new();
+    private readonly List<HotkeyBinding> _toolCopy;
+    // "კლავიშების" ჩანართის ორი გვერდი: 0 ჩაწერა · 1 ხელსაწყოები
+    private readonly List<HotkeyRow>[] _keyRows = { new(), new() };
+    private readonly List<Control>[] _keyPageCtrls = { new(), new() };
+    private readonly Rectangle[] _keyCards = new Rectangle[2];
+    private SegmentedControl _segKeys = null!;
     private string _savePath;
 
     // მნიშვნელობები ჩანართებიდან
     private Label _lblPath = null!;
-    private SwitchRow _swAsk = null!, _swViewer = null!, _swSounds = null!;
-    private SegmentedControl _segCountdown = null!, _segFps = null!, _segQuality = null!;
-    private SwitchRow _swCursor = null!, _swClicks = null!, _swHw = null!;
+    private SwitchRow _swTools = null!, _swAsk = null!, _swViewer = null!, _swSounds = null!;
+    private SegmentedControl _segTheme = null!, _segSize = null!, _segCountdown = null!,_segFps = null!, _segQuality = null!;
+    private SwitchRow _swCursor = null!, _swClicks = null!, _swHw = null!, _swProtect = null!;
+    private VolumeSlider _volMic = null!, _volSpk = null!;
     private SourceSelector _selMic = null!, _selSpk = null!;
 
     private SegmentedControl _tabs = null!;
@@ -176,11 +193,12 @@ public class SettingsWindow : Form
     private const int InPad    = 16;
     private const int RowH     = 40;    // hotkey რიგი
     private const int RowGap   = 4;
+    private const int ToolRowH = 38;    // ხელსაწყოს რიგი
     private const int Row      = 48;    // ჩვეულებრივი რიგი
     private const int FooterH  = 42;
     private const int TabsY    = 62;
     private const int ContentY = 118;
-    private const int ContentH = 300;
+    private const int ContentH = 436;
 
     private readonly int H = ContentY + ContentH + 16 + FooterH + 22;
 
@@ -194,9 +212,8 @@ public class SettingsWindow : Form
         _hm = hm;
         _settings = settings;
         _savePath = settings.SavePath;
-        _workingCopy = new List<HotkeyBinding>();
-        foreach (var b in hm.Bindings)
-            _workingCopy.Add(new HotkeyBinding { ActionId = b.ActionId, ActionName = b.ActionName, Modifiers = b.Modifiers, VKey = b.VKey });
+        _workingCopy = hm.Bindings.ConvertAll(Copy);
+        _toolCopy = hm.Tools.ConvertAll(Copy);
 
         for (int i = 0; i < TabCount; i++)
         { _tabCtrls[i] = new(); _tabCards[i] = new(); _tabSeps[i] = new(); }
@@ -259,7 +276,7 @@ public class SettingsWindow : Form
             btnPath.Click += (s, e) =>
             {
                 using var fbd = new FolderBrowserDialog { Description = "შენახვის ფოლდერი" };
-                if (fbd.ShowDialog() == DialogResult.OK)
+                if (fbd.ShowDialog(this) == DialogResult.OK)   // owner-ის გარეშე TopMost ფანჯრის უკან იმალებოდა
                 {
                     _savePath = fbd.SelectedPath;
                     _lblPath.Text = TrimPath(_savePath);
@@ -268,8 +285,17 @@ public class SettingsWindow : Form
             Add(0, lblSave); Add(0, _lblPath); Add(0, btnPath);
 
             y += 64 + 12;
-            AddCard(0, y, Row * 4 + 16);
+            AddCard(0, y, Row * 7 + 16);
             int ry = y + 8;
+            _segTheme = SegRow(0, "თემა", new[] { "Dark", "Light" },
+                _settings.LightTheme ? 1 : 0, ix, ry, innerW, 230);
+            ry += Row; Sep(0, ry - 2);
+            _segSize = SegRow(0, "ფანჯრის ზომა", new[] { "კომპაქტური", "დიდი" },
+                _settings.LargeWindow ? 1 : 0, ix, ry, innerW, 230);
+            ry += Row; Sep(0, ry - 2);
+            _swTools = Switch(0, "ხატვის ხელსაწყოები ჩაწერისას", "მონიტორის ან არეს ჩაწერისას გამოჩნდება მარცხნივ",
+                _settings.DrawingTools, ix, ry, innerW);
+            ry += Row; Sep(0, ry - 2);
             _swAsk = Switch(0, "შენახვისას სახელი მკითხოს", "დასრულებისას გამოჩნდება სახელის ველი",
                 _settings.AskFileName, ix, ry, innerW);
             ry += Row; Sep(0, ry - 2);
@@ -286,7 +312,7 @@ public class SettingsWindow : Form
         // ===================== ჩანართი 1: ვიდეო =====================
         {
             int y = ContentY;
-            AddCard(1, y, Row * 5 + 16);
+            AddCard(1, y, Row * 6 + 16);
             int ry = y + 8;
             _segFps = SegRow(1, "კადრები წამში", new[] { "30", "60" },
                 Math.Max(0, Array.IndexOf(FpsValues, _settings.Fps)), ix, ry, innerW, 140);
@@ -299,67 +325,102 @@ public class SettingsWindow : Form
             _swClicks = Switch(1, "დაჭერის ხაზგასმა", "მაუსის დაჭერისას ფერადი წრე გამოჩნდება", _settings.ClickHighlight, ix, ry, innerW);
             ry += Row; Sep(1, ry - 2);
             _swHw = Switch(1, "ჰარდვერული encoding", "GPU-ს იყენებს (თუ მხარდაჭერილია)", _settings.HardwareEncoding, ix, ry, innerW);
+            ry += Row; Sep(1, ry - 2);
+            _swProtect = Switch(1, "ჩანაწერის დაცვა", "გათიშვისას ჩაწერილი ნაწილი არ იკარგება",
+                _settings.CrashProtection, ix, ry, innerW);
         }
 
         // ===================== ჩანართი 2: აუდიო =====================
         {
             int y = ContentY;
-            AddCard(2, y, 56 * 2 + 16);
+            AddCard(2, y, 56 * 2 + Row * 2 + 16);
             int ry = y + 8;
             _selMic = DeviceRow(2, "მიკროფონი", true,  _settings.MicDeviceId,     ix, ry, innerW);
             ry += 56; Sep(2, ry - 2);
             _selSpk = DeviceRow(2, "დინამიკი",  false, _settings.SpeakerDeviceId, ix, ry, innerW);
+            ry += 56; Sep(2, ry - 2);
+            _volMic = VolumeRow(2, "მიკროფონის ხმა", _settings.MicVolume, ix, ry, innerW);
+            ry += Row; Sep(2, ry - 2);
+            _volSpk = VolumeRow(2, "სისტემის ხმა", _settings.SpeakerVolume, ix, ry, innerW);
 
             var hint = new Label
             {
-                Text = "„სისტემის ნაგულისხმევი“ — Windows-ში არჩეული მოწყობილობა გამოიყენება",
+                Text = "„სისტემის ძირითადი“ — Windows-ში არჩეული მოწყობილობა გამოიყენება",
                 Font = Fonts.Get(8.5f), ForeColor = Theme.TextSecondary, BackColor = Color.Transparent,
-                Location = new Point(Pad, y + 56 * 2 + 16 + 12), Size = new Size(cardW, 18)
+                Location = new Point(Pad, y + 56 * 2 + Row * 2 + 16 + 12), Size = new Size(cardW, 18)
             };
             Add(2, hint);
         }
 
         // ===================== ჩანართი 3: კლავიშები =====================
         {
-            var hint = new Label
+            _segKeys = new SegmentedControl
             {
-                Text = "დააწკაპე ღილაკს და აკრიფე ახალი კომბინაცია  ·  Esc = გაუქმება",
-                Font = Fonts.Get(8.5f), ForeColor = Theme.TextSecondary, BackColor = Color.Transparent,
-                Location = new Point(Pad, ContentY), Size = new Size(cardW, 18)
+                Items = new[] { "ჩაწერა", "ხელსაწყოები და ლუპა" },
+                Location = new Point(Pad, ContentY), Size = new Size(cardW, 32)
             };
-            hint.MouseDown += Drag;
-            Add(3, hint);
+            _segKeys.Changed += (_, _) => SetTab(_tab);
+            Add(3, _segKeys);
 
-            int n = _workingCopy.Count;
-            int cardY = ContentY + 26;
-            int cardH = n * RowH + Math.Max(0, n - 1) * RowGap + 16;
-            AddCard(3, cardY, cardH);
-            int rowY = cardY + 8;
-            foreach (var b in _workingCopy)
+            const int cardY = ContentY + 66;
+            Label Note(string text, int y, int height = 18)
             {
-                var row = new HotkeyRow(b) { Location = new Point(ix, rowY), Size = new Size(innerW, RowH) };
-                _rows.Add(row);
-                Add(3, row);
-                rowY += RowH + RowGap;
+                var l = new Label
+                {
+                    Text = text, Font = Fonts.Get(8.5f), ForeColor = Theme.TextSecondary,
+                    BackColor = Color.Transparent, Location = new Point(Pad, y), Size = new Size(cardW, height)
+                };
+                l.MouseDown += Drag;
+                return l;
             }
+            void PageAdd(int page, Control c) { _keyPageCtrls[page].Add(c); Add(3, c); }
+            Add(3, Note("დააწკაპე ღილაკს და აკრიფე ახალი კომბინაცია  ·  Esc = გაუქმება", ContentY + 42));
+
+            // გვერდი 0: ჩაწერა და სქრინშოტი
+            int n = _workingCopy.Count;
+            _keyCards[0] = new Rectangle(Pad, cardY, cardW, n * RowH + Math.Max(0, n - 1) * RowGap + 16);
+            for (int i = 0; i < n; i++)
+            {
+                var row = new HotkeyRow(_workingCopy[i])
+                { Location = new Point(ix, cardY + 8 + i * (RowH + RowGap)), Size = new Size(innerW, RowH) };
+                _keyRows[0].Add(row);
+                PageAdd(0, row);
+            }
+
+            // გვერდი 1: ხელსაწყოები ორ სვეტად
+            const int colPad = 10, colGap = 10;
+            int perColumn = (_toolCopy.Count + 1) / 2;
+            int colW = (cardW - colPad * 2 - colGap) / 2;
+            _keyCards[1] = new Rectangle(Pad, cardY, cardW, perColumn * ToolRowH + 16);
+            for (int i = 0; i < _toolCopy.Count; i++)
+            {
+                var row = new HotkeyRow(_toolCopy[i], compact: true)
+                {
+                    Location = new Point(Pad + colPad + i / perColumn * (colW + colGap), cardY + 8 + i % perColumn * ToolRowH),
+                    Size = new Size(colW, ToolRowH)
+                };
+                _keyRows[1].Add(row);
+                PageAdd(1, row);
+            }
+            PageAdd(1, Note("მუშაობს მხოლოდ ჩაწერისას  ·  Esc = კურსორი (არ იცვლება)\n" +
+                            "დატოვე Alt ან Ctrl — ცალი ასო ან ციფრი აკრეფას შეგიშლის",
+                            _keyCards[1].Bottom + 10, 38));
         }
 
         // ---- ქვედა ღილაკები ----
         int footerY = ContentY + ContentH + 16;
         _btnReset = new GlassButton
         {
-            Caption = "ნაგულისხმები", Icon = "", CornerRadius = 14,
+            Caption = "რესეტი", Icon = "", CornerRadius = 14,
             Location = new Point(Pad, footerY), Size = new Size(148, FooterH)
         };
         _btnReset.Click += (s, e) =>
         {
-            var defs = HotkeyManager.Default();
-            for (int i = 0; i < _workingCopy.Count && i < defs.Count; i++)
-            {
-                _workingCopy[i].Modifiers = defs[i].Modifiers;
-                _workingCopy[i].VKey      = defs[i].VKey;
-            }
-            foreach (var r in _rows) r.RefreshLabel();
+            // მხოლოდ ის გვერდი, რომელიც ჩანს
+            int page = _segKeys.SelectedIndex;
+            CopyKeys(page == 0 ? HotkeyManager.Default() : HotkeyManager.DefaultTools(),
+                     page == 0 ? _workingCopy : _toolCopy);
+            foreach (var r in _keyRows[page]) r.RefreshLabel();
         };
 
         var btnSave = new GlassButton
@@ -370,6 +431,7 @@ public class SettingsWindow : Form
         btnSave.Click += (s, e) => SaveAndClose();
 
         Controls.AddRange(new Control[] { lblTitle, btnClose, _tabs, _btnReset, btnSave });
+        Dpi.ScaleTree(this);
         SetTab(0);
     }
 
@@ -379,6 +441,8 @@ public class SettingsWindow : Form
         _tab = idx;
         for (int i = 0; i < TabCount; i++)
             foreach (var c in _tabCtrls[i]) c.Visible = (i == idx);
+        for (int page = 0; page < 2; page++)
+            foreach (var c in _keyPageCtrls[page]) c.Visible = idx == 3 && _segKeys.SelectedIndex == page;
         _btnReset.Visible = idx == 3;
         Invalidate();
     }
@@ -386,21 +450,27 @@ public class SettingsWindow : Form
     // ---- შენახვა ----
     private void SaveAndClose()
     {
-        if (HotkeyManager.HasDuplicates(_workingCopy))
+        // ჩაწერისას ორივე ჯგუფი ერთდროულად მუშაობს, ამიტომ ერთად მოწმდება
+        var all = new List<HotkeyBinding>(_workingCopy);
+        all.AddRange(_toolCopy);
+        if (HotkeyManager.FindDuplicate(all) is var (first, second))
         {
-            MessageBox.Show(this, "ერთი და იგივე კლავიში ორ ქმედებას აქვს მიბმული. შეცვალე ერთ-ერთი.",
-                "Super Recorder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             _tabs.SelectedIndex = 3;
+            _segKeys.SelectedIndex = _toolCopy.Contains(second) ? 1 : 0;
+            SetTab(3);
+            MessageBox.Show(this,
+                $"{HotkeyManager.FormatKey(second.Modifiers, second.VKey)} ორ ქმედებას აქვს მიბმული:\n" +
+                $"„{first.ActionName}“ და „{second.ActionName}“.\n\nშეცვალე ერთ-ერთი.",
+                "Super Recorder", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        for (int i = 0; i < _hm.Bindings.Count && i < _workingCopy.Count; i++)
-        {
-            _hm.Bindings[i].Modifiers = _workingCopy[i].Modifiers;
-            _hm.Bindings[i].VKey      = _workingCopy[i].VKey;
-        }
+        CopyKeys(_workingCopy, _hm.Bindings);
+        CopyKeys(_toolCopy, _hm.Tools);
         _hm.Save();
 
         _settings.SavePath         = _savePath;
+        _settings.LightTheme       = _segTheme.SelectedIndex == 1;
+        _settings.LargeWindow      = _segSize.SelectedIndex == 1;
         _settings.AskFileName      = _swAsk.Active;
         _settings.ShowViewer       = _swViewer.Active;
         _settings.PlaySounds       = _swSounds.Active;
@@ -410,12 +480,30 @@ public class SettingsWindow : Form
         _settings.ShowCursor       = _swCursor.Active;
         _settings.ClickHighlight   = _swClicks.Active;
         _settings.HardwareEncoding = _swHw.Active;
+        _settings.CrashProtection  = _swProtect.Active;
+        _settings.DrawingTools     = _swTools.Active;
+        _settings.MicVolume        = _volMic.Value;
+        _settings.SpeakerVolume    = _volSpk.Value;
         _settings.MicDeviceId      = _selMic.Selected?.DeviceName ?? "";
         _settings.SpeakerDeviceId  = _selSpk.Selected?.DeviceName ?? "";
         _settings.Save();
 
         HotkeysChanged?.Invoke();
         Close();
+    }
+
+    private static HotkeyBinding Copy(HotkeyBinding b) =>
+        new() { ActionId = b.ActionId, ActionName = b.ActionName, Modifiers = b.Modifiers, VKey = b.VKey };
+
+    private static void CopyKeys(List<HotkeyBinding> from, List<HotkeyBinding> to)
+    {
+        foreach (var target in to)
+        {
+            var source = from.Find(b => b.ActionId == target.ActionId);
+            if (source == null) continue;
+            target.Modifiers = source.Modifiers;
+            target.VKey      = source.VKey;
+        }
     }
 
     // ---- UI helper-ები ----
@@ -473,6 +561,21 @@ public class SettingsWindow : Form
         return seg;
     }
 
+    private VolumeSlider VolumeRow(int tab, string caption, int value, int x, int y, int w)
+    {
+        const int SliderW = 262;
+        var lbl = new Label
+        {
+            Text = caption, Font = Fonts.Get(10f), ForeColor = Theme.TextPrimary,
+            BackColor = Color.Transparent, TextAlign = ContentAlignment.MiddleLeft,
+            Location = new Point(x, y), Size = new Size(w - SliderW - 12, Row - 4)
+        };
+        lbl.MouseDown += Drag;
+        var slider = new VolumeSlider { Value = value, Location = new Point(x + w - SliderW, y + 8), Size = new Size(SliderW, 28) };
+        Add(tab, lbl); Add(tab, slider);
+        return slider;
+    }
+
     private SourceSelector DeviceRow(int tab, string caption, bool input, string currentId, int x, int y, int w)
     {
         const int SelW = 262;
@@ -486,7 +589,7 @@ public class SettingsWindow : Form
 
         var items = new List<CaptureSourceItem>
         {
-            new() { Name = "სისტემის ნაგულისხმევი", DeviceName = "", NoIcon = true }
+            new() { Name = "სისტემის ძირითადი", DeviceName = "", NoIcon = true }
         };
         foreach (var (name, id) in RecorderService.GetAudioDevices(input))
             items.Add(new CaptureSourceItem { Name = name, DeviceName = id, NoIcon = true });
@@ -508,7 +611,7 @@ public class SettingsWindow : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), R);
+        using var p = Draw.RoundedPath(new Rectangle(0, 0, Width, Height), Dpi.S(R));
         Region = new Region(p);
     }
 
@@ -520,19 +623,21 @@ public class SettingsWindow : Form
 
     protected override void OnPaint(PaintEventArgs e)
     {
-        Glass.Surface(e.Graphics, new Rectangle(0, 0, Width, Height), R);
-
         var g = e.Graphics;
+        var (uw, uh) = Dpi.Begin(g, this);
+        Glass.Surface(g, new Rectangle(0, 0, uw, uh), R);
+
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        foreach (var c in _tabCards[_tab])
+        var cards = _tab == 3 ? new List<Rectangle> { _keyCards[_segKeys.SelectedIndex] } : _tabCards[_tab];
+        foreach (var c in cards)
         {
             using var path = Draw.RoundedPath(c, 14);
-            using (var fill = new SolidBrush(Color.FromArgb(12, 255, 255, 255))) g.FillPath(fill, path);
+            using (var fill = new SolidBrush(Theme.CardFill)) g.FillPath(fill, path);
             using (var pen = new Pen(Theme.Hairline, 1f)) g.DrawPath(pen, path);
         }
         using var sep = new Pen(Theme.Hairline, 1f);
         foreach (int y in _tabSeps[_tab])
-            g.DrawLine(sep, Pad + InPad, y, Width - Pad - InPad, y);
+            g.DrawLine(sep, Pad + InPad, y, uw - Pad - InPad, y);
     }
 
     private static string TrimPath(string p) =>

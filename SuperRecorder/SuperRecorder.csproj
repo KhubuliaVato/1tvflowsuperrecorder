@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- Windows-ის ვერსია ფრეიმვორკში — ვიდეოს მოჭრისთვის საჭირო სისტემური API-ები -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWindowsForms>true</UseWindowsForms>
@@ -19,7 +21,7 @@
     <SelfContained>true</SelfContained>
 
     <ApplicationIcon>assets\icons\app.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.4.0</Version>
     <Product>Super Recorder</Product>
 
     <!-- PublishSingleFile გამორთულია: ScreenRecorderLib.dll mixed-mode ასემბლიაა და
